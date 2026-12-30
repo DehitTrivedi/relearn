@@ -4,6 +4,7 @@ import httpx
 import pytest
 from conftest import arxiv_entry, completion, make_repo, make_tree
 
+from relearn import config
 from relearn.cli import main
 from relearn.model_store import NANO, ModelStore
 
@@ -229,3 +230,17 @@ def test_ask_cleans_control_characters(models, key, capsys):
     out = capsys.readouterr().out
     assert "\x1b" not in out and "\r" not in out
     assert out.startswith("a [31mb\tc\nd\n    e\n")
+
+
+def test_spending_record_does_not_depend_on_the_current_folder():
+    repo = Path(__file__).resolve().parents[1]
+    assert config.DEFAULT_MODEL_DB == repo / "data" / "models.db"
+
+
+def test_ask_shows_a_cut_off_answer_and_its_cost(models, key, capsys):
+    models.answer = completion("Half an", reason="length")
+    assert main(["ask", "Hi"], models.transport) == 1
+    captured = capsys.readouterr()
+    assert captured.out == "Half an\n"
+    assert "cut off" in captured.err
+    assert "This month: $0.0004 of $10.00." in captured.err

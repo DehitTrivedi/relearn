@@ -65,6 +65,8 @@ class ModelStore:
 
     def reserve(self, model: str, most: int) -> int:
         """Set aside the most a call could cost, and return a number for the call."""
+        if most < 0:
+            raise ValueError("cost must not be negative")
         # Taking the write lock first stops two runs from both seeing room for one call.
         self._db.execute("BEGIN IMMEDIATE")
         try:
@@ -83,6 +85,8 @@ class ModelStore:
 
     def settle(self, call: int, cost: int) -> None:
         """Replace the amount set aside with the real cost."""
+        if cost < 0:
+            raise ValueError("cost must not be negative")
         self._db.execute("UPDATE calls SET cost = ?, settled = 1 WHERE id = ?", (cost, call))
 
     def spent(self) -> int:

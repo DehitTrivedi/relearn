@@ -96,3 +96,12 @@ def test_saved_response(store):
     store.save("k", "m", "one")
     store.save("k", "m", "two")
     assert store.saved("k") == "two"
+
+
+def test_negative_amounts_are_refused(store):
+    with pytest.raises(ValueError):
+        store.reserve("m", -1)
+    call = store.reserve("m", 5)
+    with pytest.raises(ValueError):
+        store.settle(call, -1)
+    assert store.spent() == 5

@@ -153,13 +153,17 @@ def _ask(question: str, model: str, fresh: bool, transport: httpx.BaseTransport 
     with httpx.Client(transport=transport) as client, ModelStore(DEFAULT_MODEL_DB, limit) as store:
         try:
             answer = Router(client, key, store).ask(question, model=model, fresh=fresh)
-        except (ModelError, OverLimitError) as error:
+        except OverLimitError as error:
             _error(str(error))
             return 1
+        except ModelError as error:
+            if partial := _clean_lines(error.partial):
+                print(partial)
+            _error(f"{error} This month: {_dollars(store.spent())} of ${MONTHLY_LIMIT_USD:.2f}.")
+            return 1
         spent = store.spent()
-    text = CONTROL_IN_LINES.sub(" ", answer.text.replace("\r\n", "\n")).strip()
     cost = "Saved answer, no cost." if answer.was_saved else f"Cost {_dollars(answer.cost)}."
-    print(f"{text}\n\n{cost} This month: {_dollars(spent)} of ${MONTHLY_LIMIT_USD:.2f}.")
+    print(f"{_clean_lines(answer.text)}\n\n{cost} This month: {_dollars(spent)} of ${MONTHLY_LIMIT_USD:.2f}.")
     return 0
 
 
@@ -227,6 +231,11 @@ def _describe(number: int, item: SourceItem) -> str:
 def _clean(text: str) -> str:
     """Drop control characters, so fetched text cannot send codes to the terminal."""
     return CONTROL.sub(" ", text).strip()
+
+
+def _clean_lines(text: str) -> str:
+    """Like _clean, but keep line breaks and tabs."""
+    return CONTROL_IN_LINES.sub(" ", text.replace("\r\n", "\n")).strip()
 
 
 def _error(message: str) -> None:

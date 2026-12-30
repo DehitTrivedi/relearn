@@ -6,6 +6,7 @@ Each call sends one request at most. Nothing here tries again or switches model.
 import hashlib
 import json
 import math
+import re
 from dataclasses import dataclass
 from decimal import ROUND_CEILING, Decimal
 from typing import Any
@@ -38,6 +39,11 @@ NOT_RUN = {
 
 class ModelError(Exception):
     """A model gave no usable answer. The message is safe to show."""
+
+    def __init__(self, message: str, partial: str = "") -> None:
+        super().__init__(message)
+        self.partial = partial
+        """The start of an answer that was cut off."""
 
 
 @dataclass(frozen=True)
@@ -77,6 +83,8 @@ class Router:
         """Give the saved answer if there is one, or else pay for one. `fresh` always pays."""
         if model not in MODELS:
             raise ModelError(f'No model is called "{model}" in config. Use one of: {", ".join(MODELS)}')
+        if max_tokens < 1:
+            raise ValueError("max_tokens must be at least 1")
         chosen = MODELS[model]
         messages = [{"role": "system", "content": system}] if system else []
         body = {
@@ -103,23 +111,20 @@ class Router:
         return Answer(text, model, cost, False)
 
     def _request(self, model: Model, body: dict[str, Any]) -> httpx.Request:
+        # A key that cannot go in a header would show up in the error that httpx raises.
+        if not re.fullmatch(r"[!-~]+", self._key):
+            raise ModelError(NOT_RUN[401])
         content = _with_price(body, model.price)
         # The size decides the price, so it is checked on what will really be sent.
         if (price := _price(model, len(content))) != model.price:
             content = _with_price(body, price)
-        try:
-            return self._client.build_request(
-                "POST",
-                API,
-                content=content,
-                headers={
-                    "Authorization": f"Bearer {self._key}",
-                    "Content-Type": "application/json",
-                },
-                timeout=TIMEOUT,
-            )
-        except UnicodeEncodeError:
-            raise ModelError(NOT_RUN[401]) from None
+        return self._client.build_request(
+            "POST",
+            API,
+            content=content,
+            headers={"Authorization": f"Bearer {self._key}", "Content-Type": "application/json"},
+            timeout=TIMEOUT,
+        )
 
     def _send(self, request: httpx.Request, call: int) -> dict[str, Any]:
         try:
@@ -186,13 +191,14 @@ def _read_text(data: dict[str, Any]) -> str:
         reason, text = choice["finish_reason"], choice["message"]["content"]
     except (IndexError, KeyError, TypeError) as error:
         raise _unreadable() from error
+    text = text.encode("utf-8", "replace").decode() if isinstance(text, str) else ""
     if reason == "length":
-        raise ModelError("The answer was cut off at the output limit, so it was not saved.")
+        raise ModelError("The answer was cut off at the output limit, so it was not saved.", text)
     if reason != "stop":
         raise ModelError(f"The model stopped early ({reason}).")
-    if not isinstance(text, str) or not text.strip():
+    if not text.strip():
         raise ModelError("The model gave no answer.")
-    return text.encode("utf-8", "replace").decode()
+    return text
 
 
 def _unreadable() -> ModelError:

@@ -48,11 +48,11 @@ Both think before answering, and thinking is charged as output. Relearn asks for
 
 - The same request gives the saved answer, without a paid request.
 - A caller can ask for a fresh answer.
-- Failed, empty or cut-off answers are not saved.
+- Failed, empty or cut-off answers are not saved. A cut-off answer is still shown.
 
 ## Storage
 
-`data/models.db`, apart from `data/relearn.db`, because the index can be deleted and rebuilt and the spending record cannot.
+`data/models.db` in the Relearn folder, whatever the current folder is. It is kept apart from `data/relearn.db`, because the index can be deleted and rebuilt and the spending record cannot.
 
 ## Safety
 

@@ -15,7 +15,7 @@ This is the first version. It can:
 - Show what is saved for a topic.
 - Ask a model a question through OpenRouter, within a monthly spending limit.
 
-Everything is saved in a local file, `data/relearn.db`. Google Drive, web pages, videos, courses and concepts are not built yet. See [PLAN.md](PLAN.md).
+What it finds is saved in a local file, `data/relearn.db`. Google Drive, web pages, videos, courses and concepts are not built yet. See [PLAN.md](PLAN.md).
 
 ## Setup
 
@@ -64,7 +64,7 @@ Your question is sent to OpenRouter and the company that runs the model. Relearn
 
 Relearn shows the cost and the month's total. Asking the same thing again shows the saved answer for free. Add `--fresh` to pay for a new one.
 
-The limit is $10 a month, in UTC time. Before each request, Relearn works out the most it could cost, and does not send it if that could pass the limit. The spending record is in `data/models.db`. If you delete that file, Relearn forgets what it has spent.
+The limit is $10 a month, in UTC time. Before each request, Relearn works out the most it could cost, and does not send it if that could pass the limit. The spending record is in `data/models.db` in the Relearn folder, wherever you run it from. If you delete that file, Relearn forgets what it has spent. A second copy of the repo keeps its own record, so set a limit on the OpenRouter key too.
 
 To change the limit or add a model, edit `MONTHLY_LIMIT_USD` or `MODELS` in `src/relearn/config.py`.
 

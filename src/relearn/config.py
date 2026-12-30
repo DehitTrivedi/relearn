@@ -5,7 +5,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 DEFAULT_DB = Path("data/relearn.db")
-DEFAULT_MODEL_DB = Path("data/models.db")
+# Always in the Relearn folder. If this followed the current folder, each folder
+# would get a spending limit of its own.
+DEFAULT_MODEL_DB = Path(__file__).resolve().parents[2] / "data" / "models.db"
 
 # Relearn refuses any request that could take the month's cost over this.
 MONTHLY_LIMIT_USD = 10

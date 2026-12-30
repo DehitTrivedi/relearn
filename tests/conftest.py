@@ -21,6 +21,8 @@ def isolated(monkeypatch, tmp_path):
         monkeypatch.setenv(name, "")
         monkeypatch.delenv(name)
     monkeypatch.chdir(tmp_path)
+    # This path does not depend on the current folder, so it is replaced too.
+    monkeypatch.setattr("relearn.cli.DEFAULT_MODEL_DB", tmp_path / "data/models.db")
 
 
 def make_repo(number, name=None, **changes):

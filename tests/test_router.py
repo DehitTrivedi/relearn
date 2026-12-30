@@ -170,10 +170,13 @@ def test_unknown_model(router, models):
     assert models.requests == []
 
 
-def test_key_with_curly_quotes(models, store):
+@pytest.mark.parametrize("key", ["“key”", "secret\nkey", "secret key"])
+def test_malformed_key_is_never_sent(models, store, key):
     with httpx.Client(transport=models.transport) as client:
-        with pytest.raises(ModelError, match="OPENROUTER_API_KEY"):
-            Router(client, "“key”", store).ask("Hello")
+        with pytest.raises(ModelError, match="OPENROUTER_API_KEY") as caught:
+            Router(client, key, store).ask("Hello")
+    assert caught.value.__cause__ is None
+    assert models.requests == []
     assert store.spent() == 0
 
 
@@ -194,3 +197,18 @@ def test_price_sent_and_amount_set_aside_agree(router, models, store, length):
     price = 0.5 if size >= 100_000 else 0.1
     assert body(models)["provider"]["max_price"]["prompt"] == price
     assert store.spent() == most_cost(MODELS["haiku"], size, 4_000)
+
+
+@pytest.mark.parametrize("max_tokens", [0, -1_000_000])
+def test_output_limit_must_be_positive(router, models, store, max_tokens):
+    with pytest.raises(ValueError):
+        router.ask("Hello", max_tokens=max_tokens)
+    assert models.requests == []
+    assert store.spent() == 0
+
+
+def test_cut_off_answer_is_not_hidden(router, models):
+    models.answer = completion("Half an", reason="length")
+    with pytest.raises(ModelError) as caught:
+        router.ask("Hello")
+    assert caught.value.partial == "Half an"
