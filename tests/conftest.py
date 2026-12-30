@@ -17,7 +17,7 @@ def isolated(monkeypatch, tmp_path):
     monkeypatch.setattr(socket.socket, "connect", blocked)
     monkeypatch.setattr(socket, "getaddrinfo", blocked)
     # Set then delete, so a value loaded from .env in a test is also undone.
-    for name in ("GITHUB_TOKEN", "SEMANTIC_SCHOLAR_API_KEY", "OPENALEX_API_KEY"):
+    for name in ("GITHUB_TOKEN", "SEMANTIC_SCHOLAR_API_KEY", "OPENALEX_API_KEY", "OPENROUTER_API_KEY"):
         monkeypatch.setenv(name, "")
         monkeypatch.delenv(name)
     monkeypatch.chdir(tmp_path)
@@ -147,3 +147,32 @@ def papers(monkeypatch):
     monkeypatch.setattr("relearn.sources.papers.ARXIV_WAIT", 0)
     monkeypatch.setenv("OPENALEX_API_KEY", "key")
     return FakePapers()
+
+
+def completion(text="An answer", cost=0.0004, reason="stop", **more):
+    """An answer in the shape that OpenRouter gives."""
+    choice = {"message": {"role": "assistant", "content": text}, "finish_reason": reason}
+    return httpx.Response(200, json={"choices": [choice], "usage": {"cost": cost}} | more)
+
+
+class FakeModels:
+    """Answers like OpenRouter and records what was asked."""
+
+    def __init__(self):
+        self.answer = completion()
+        self.requests = []
+
+    @property
+    def transport(self):
+        return httpx.MockTransport(self.handle)
+
+    def handle(self, request):
+        self.requests.append(request)
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+@pytest.fixture
+def models():
+    return FakeModels()
