@@ -248,3 +248,9 @@ def make_video(video_id, description="", **changes):
         "status": {"license": "youtube"},
     }
     return video | changes
+
+
+def spoken(text, status="completed"):
+    """An answer in the shape that Gemini gives."""
+    step = {"type": "model_output", "content": [{"type": "text", "text": text}]}
+    return httpx.Response(200, json={"status": status, "steps": [step]})
