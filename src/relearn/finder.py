@@ -39,9 +39,16 @@ FIND = f"""\
 You find the concepts that a text teaches, for a person who wants to learn them.
 
 A concept is one idea that can be explained in a few minutes and that a person can be quizzed on.
-- List only what the text explains. Leave out what it only mentions, such as names of people, \
-papers, products, datasets or files, and leave out how to install or run something.
-- Do not split one idea into several concepts, and do not put a whole field into one.
+- Go through the whole text, from start to end, and list the ideas that it explains.
+- Include the basic building blocks that the text defines, even simple ones. Give each its own \
+concept, not only the bigger idea that they are parts of.
+- Leave out what the text only mentions: side topics that it names but does not teach, and names \
+of people, papers, products, datasets or files. If the whole text is about one product or tool, \
+do list that one.
+- Leave out facts about one method, such as its speed, its results or what data it was tried on. \
+They belong in the meaning of that method. Leave out how to install or run something.
+- If a person could know one idea without the other, they are two concepts, even if the text \
+explains them together. Do not split one idea into several, and do not put a whole field into one.
 - List each concept once. If the text explains none, give an empty list.
 
 For each concept give:
@@ -62,7 +69,8 @@ You keep a list of concepts for a learner clean. You get saved concepts (S1, S2.
 (N1, N2...). Give an answer for every new concept, under its label.
 
 verdict says how the new concept compares with the saved ones and with the other new ones:
-- same: it is the same idea as another concept, even if the names differ
+- same: it is the same idea as another concept, even if the names differ, or if one of them \
+says more about it. Two concepts with the same name are the same, unless they are about different things
 - part of: it is a smaller idea inside another concept
 - related: it is a separate idea that is close to another concept
 - new: it is a separate idea, and none of the others is close
