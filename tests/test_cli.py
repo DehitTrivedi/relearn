@@ -1,8 +1,9 @@
+import sqlite3
 from pathlib import Path
 
 import httpx
 import pytest
-from conftest import arxiv_entry, completion, make_repo, make_tree
+from conftest import arxiv_entry, completion, make_repo, make_tree, scraped
 
 from relearn import config
 from relearn.cli import main
@@ -71,7 +72,13 @@ def test_fetched_text_cannot_control_the_terminal(github, capsys):
     assert "bad  [2J text next" in out
 
 
-@pytest.mark.parametrize("args", [["github", "x", "--limit", "0"], ["github", " "], []])
+@pytest.mark.parametrize("args", [
+        ["github", "x", "--limit", "0"],
+        ["web", "x", "--limit", "11"],
+        ["read", "x", "--limit", "11"],
+        ["github", " "],
+        [],
+    ])
 def test_bad_arguments(args):
     with pytest.raises(SystemExit) as caught:
         main(args)
@@ -244,3 +251,149 @@ def test_ask_shows_a_cut_off_answer_and_its_cost(models, key, capsys):
     assert captured.out == "Half an\n"
     assert "cut off" in captured.err
     assert "This month: $0.0004 of $10.00." in captured.err
+
+
+A, B, C = (f"https://example.com/{name}" for name in "abc")
+
+
+def test_web_read_then_show(web, capsys):
+    exact = "https://example.com/Guide/?utm_source=x#part-2"
+    web.found = [
+        {
+            "url": exact,
+            "title": "A guide",
+            "author": "Ann",
+            "publishedDate": "2026-01-02T00:00:00.000Z",
+            "highlights": ["An extract."],
+        }
+    ]
+    assert main(["web", "Graphs"], web.transport) == 0
+    out = capsys.readouterr().out
+    assert "Saved A guide" in out
+    assert "1 new, 0 updated. Exa cost $0.0070." in out
+    assert web.searches[0]["numResults"] == 9
+    assert web.read == []
+    main(["show", "graphs"])
+    out = capsys.readouterr().out
+    assert f"1. A guide\n   {exact}\n   Ann\n   2026-01-02\n   An extract.\n" in out
+    assert "Text: not read yet." in out
+    assert "license" not in out
+
+    web.pages[exact] = scraped("See https://arxiv.org/abs/1609.02907", url="https://new.example/guide")
+    assert main(["read", "graphs"], web.transport) == 0
+    out = capsys.readouterr().out
+    assert "Read A guide" in out
+    assert "1 read, 0 not read. About 1 Firecrawl credits used." in out
+    assert web.read == [exact]
+    main(["show", "graphs"])
+    out = capsys.readouterr().out
+    assert f"{exact}\n   Moved to: https://new.example/guide\n" in out
+    assert "Links: 1 arXiv" in out
+    assert "Text: 36 characters." in out
+
+
+def test_pages_are_only_read_once(web, capsys):
+    web.find(A)
+    main(["web", "graphs"], web.transport)
+    main(["read", "graphs"], web.transport)
+    main(["web", "graphs"], web.transport)
+    assert "0 new, 1 updated." in capsys.readouterr().out
+    assert main(["read", "graphs"], web.transport) == 0
+    assert "Nothing left to read. No credits used." in capsys.readouterr().out
+    assert web.read == [A]
+
+
+@pytest.mark.parametrize(("command", "name"), [("web", "EXA_API_KEY"), ("read", "FIRECRAWL_API_KEY")])
+def test_missing_web_keys(web, capsys, monkeypatch, command, name):
+    monkeypatch.delenv(name)
+    assert main([command, "graphs"], web.transport) == 1
+    assert f"Set {name} in .env" in capsys.readouterr().err
+    assert web.searches == web.read == []
+
+
+def test_failed_search(web, capsys):
+    web.search_answer = httpx.Response(402)
+    assert main(["web", "graphs"], web.transport) == 1
+    assert "Exa is out of credit" in capsys.readouterr().err
+
+
+def test_read_with_no_pages(web, capsys):
+    assert main(["read", "graphs"], web.transport) == 1
+    assert 'Run: relearn web "graphs"' in capsys.readouterr().err
+    assert not Path("data").exists()
+
+
+def test_one_bad_page_does_not_stop_the_rest(web, capsys):
+    web.find(A, B, C)
+    web.pages = {A: scraped("Blocked", 403), B: scraped("Not found", 404)}
+    main(["web", "graphs"], web.transport)
+    assert main(["read", "graphs"], web.transport) == 1
+    captured = capsys.readouterr()
+    assert f"Could not read {A}. The page answered with status 403." in captured.err
+    assert f"Could not read {B}. Its link is kept, but the page is gone (status 404)." in captured.err
+    assert "1 read, 2 not read. About 2 Firecrawl credits used." in captured.out
+    main(["show", "graphs"])
+    out = capsys.readouterr().out
+    assert all(link in out for link in (A, B, C))
+    assert "Note: not read, because the page is gone (status 404)." in out
+
+
+@pytest.mark.parametrize("status", [401, 402, 429])
+def test_reading_stops_and_keeps_what_was_read(web, capsys, status):
+    web.find(A, B, C)
+    web.pages[B] = httpx.Response(status)
+    main(["web", "graphs"], web.transport)
+    assert main(["read", "graphs"], web.transport) == 1
+    assert web.read == [A, B]
+    assert "1 read, 2 not read." in capsys.readouterr().out
+
+    web.pages = {}
+    assert main(["read", "graphs"], web.transport) == 0
+    assert web.read == [A, B, B, C]
+
+
+def test_failing_pages_go_last_and_are_given_up_on(web, capsys):
+    web.find(A, B)
+    web.pages[A] = scraped("Broken", 500)
+    main(["web", "graphs"], web.transport)
+    for _ in range(5):
+        main(["read", "graphs", "--limit", "1"], web.transport)
+    assert web.read == [A, B, A, A]
+    capsys.readouterr()
+    main(["show", "graphs"])
+    note = "Note: not read, because reading it failed 3 times. The page answered with status 500."
+    assert note in capsys.readouterr().out
+
+
+def test_pdf_links_are_not_read(web, capsys):
+    web.find("https://example.com/paper.pdf")
+    main(["web", "graphs"], web.transport)
+    assert main(["read", "graphs"], web.transport) == 0
+    assert web.read == []
+    main(["show", "graphs"])
+    out = capsys.readouterr().out
+    assert "https://example.com/paper.pdf" in out
+    assert "Note: not read, because it is a PDF." in out
+
+
+def test_every_link_to_a_page_is_shown(web, capsys):
+    web.find(A)
+    main(["web", "graphs"], web.transport)
+    web.find(f"{A}#more")
+    main(["web", "graphs"], web.transport)
+    main(["show", "graphs"])
+    assert f"{A}\n   Also found at: {A}#more\n" in capsys.readouterr().out
+
+
+def test_pages_with_hash_routes_are_kept_apart(web, capsys):
+    web.find("https://example.com/#/1", "https://example.com/#/2")
+    main(["web", "graphs"], web.transport)
+    assert "2 new, 0 updated." in capsys.readouterr().out
+
+
+def test_search_is_not_paid_for_if_it_cannot_be_saved(web, tmp_path):
+    bad = tmp_path / "notes.txt"
+    bad.write_text("This is not a database. " * 50)
+    with pytest.raises(sqlite3.DatabaseError):
+        main(["web", "graphs", "--db", str(bad)], web.transport)
+    assert web.searches == []

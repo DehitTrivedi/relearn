@@ -70,5 +70,13 @@ def openalex_key() -> str | None:
     return os.environ.get("OPENALEX_API_KEY", "").strip() or None
 
 
+def exa_key() -> str | None:
+    return os.environ.get("EXA_API_KEY", "").strip() or None
+
+
+def firecrawl_key() -> str | None:
+    return os.environ.get("FIRECRAWL_API_KEY", "").strip() or None
+
+
 def openrouter_key() -> str | None:
     return os.environ.get("OPENROUTER_API_KEY", "").strip() or None

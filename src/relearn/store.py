@@ -100,6 +100,39 @@ class Store:
                 self._replace(old, kept.id)
         return SavedPaper(kept.id, not copies, replaced)
 
+    def save_page(self, item: SourceItem, topic: str) -> bool:
+        """Save a web page found by a search under a topic. Return True if it is new.
+
+        What was read from the page before is kept. A saved item of another kind,
+        such as a repo, is added to the topic but not changed.
+        """
+        with self._db:
+            self._db.execute("BEGIN IMMEDIATE")  # So another run cannot change it in between.
+            saved = self.item(item.id)
+            if saved is None:
+                kept = item
+            elif saved.kind != item.kind:
+                kept = saved
+            else:
+                kept = _update_page(saved, item)
+            self._write(kept, topic)
+        return saved is None
+
+    def save_reading(self, result: SourceItem, topic: str) -> None:
+        """Add what was read from a page to its saved copy, which may have changed since."""
+        with self._db:
+            self._db.execute("BEGIN IMMEDIATE")
+            saved = self.item(result.id) or result
+            changes = {
+                "text": result.text or saved.text,
+                "links": result.links or saved.links,
+                "extra": result.extra | saved.extra | _reading_notes(result),
+            }
+            self._write(saved.model_copy(update=changes), topic)
+
+    def item(self, item_id: str) -> SourceItem | None:
+        return next(iter(self._by_keys([], item_id)), None)
+
     def _copies(self, item: SourceItem) -> list[SourceItem]:
         """Saved copies of this paper, the one saved first at the front."""
         found = self._by_keys(item.ids, item.id)
@@ -190,3 +223,18 @@ class Store:
 
 def _arxiv_ids(item: SourceItem) -> set[str]:
     return {key for key in item.ids if key.startswith("arxiv:")}
+
+
+def _reading_notes(item: SourceItem) -> dict[str, object]:
+    return {name: value for name, value in item.extra.items() if name not in ("pages", "found_by")}
+
+
+def _update_page(saved: SourceItem, new: SourceItem) -> SourceItem:
+    """Take the new details where there are any, and keep the rest."""
+    names = ("title", "summary", "text", "authors", "published", "links")
+    changes = {name: value for name in names if (value := getattr(new, name))}
+    if new.title in new.extra.get("pages", []):
+        changes["title"] = saved.title  # The link only stands in for a missing title.
+    links = dict.fromkeys([*saved.extra.get("pages", []), *new.extra.get("pages", [])])
+    changes["extra"] = saved.extra | new.extra | {"pages": list(links)}
+    return saved.model_copy(update=changes | {"fetched_at": new.fetched_at})
