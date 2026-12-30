@@ -40,6 +40,7 @@ MAX_PAGES = 10  # One Exa search costs more above this, and Firecrawl's free pla
 MAX_READ_FAILURES = 3
 MAX_VIDEOS = 50  # One YouTube search gives no more than this.
 MAX_VIDEO_SECONDS = 3 * 60 * 60
+QUIET_END = 5 * 60  # Seconds without speech at the end of a part that are worth a warning.
 # YouTube says details must be refreshed or deleted within 30 days.
 REFRESH_AFTER = timedelta(days=20)
 HIDE_AFTER = timedelta(days=30)
@@ -111,7 +112,8 @@ def _parser() -> argparse.ArgumentParser:
 def _topic(value: str) -> str:
     if not value.strip():
         raise argparse.ArgumentTypeError("must not be empty")
-    return value
+    # Broken characters from the shell can be neither sent nor saved.
+    return value.encode("utf-8", "replace").decode()
 
 
 def _limit(most: int) -> Callable[[str], int]:
@@ -277,6 +279,7 @@ def _videos(topic: str, limit: int, db: Path, transport: httpx.BaseTransport | N
         _error("Set YOUTUBE_API_KEY in .env to search YouTube.")
         return 1
     new = updated = 0
+    errors: list[str] = []
     with youtube.make_client(transport) as client, Store(db) as store:
         source = youtube.YouTubeSource(client, key)
         try:
@@ -286,25 +289,37 @@ def _videos(topic: str, limit: int, db: Path, transport: httpx.BaseTransport | N
                 else:
                     updated += 1
                 print(f"Saved {_clean(item.title)}")
-            print(f"{new} new, {updated} updated.")
+        except youtube.YouTubeError as error:
+            errors.append(str(error))
+        print(f"{new} new, {updated} updated.")
+        # Searches have a daily limit of their own, so this can work when a search did not.
+        try:
             _refresh_videos(source, store)
         except youtube.YouTubeError as error:
-            _error(str(error))
-            return 1
-    return 0
+            errors.append(str(error))
+    for message in dict.fromkeys(errors):
+        _error(message)
+    return 1 if errors else 0
 
 
 def _refresh_videos(source: youtube.YouTubeSource, store: Store) -> None:
     """Fetch the details of older videos again, whatever their topic."""
     old = store.videos_before(datetime.now(UTC) - REFRESH_AFTER)
-    if not old:
-        return
-    found = {item.id: item for item in source.details([v.extra["video_id"] for v in old])}
-    for video in old:
-        store.save_video(found.get(video.id) or youtube.gone(video), None)
-    lost = len(old) - len(found)
-    note = f" {lost} are no longer on YouTube, so only their links are kept." if lost else ""
-    print(f"Refreshed the details of {len(old)} older videos.{note}")
+    for start in range(0, len(old), youtube.MAX_IDS):
+        batch = old[start : start + youtube.MAX_IDS]
+        found = source.details([video.extra["video_id"] for video in batch])
+        fresh = lost = 0
+        for video in batch:
+            video_id = video.extra["video_id"]
+            if video_id not in found:
+                lost += 1
+                store.save_video(youtube.gone(video), None)
+            elif item := found[video_id]:
+                fresh += 1
+                store.save_video(item, None)
+        print(f"Refreshed the details of {fresh} older videos.")
+        if lost:
+            print(f"{lost} older videos are no longer on YouTube, so only their links are kept.")
 
 
 def _transcript(link: str, db: Path, transport: httpx.BaseTransport | None) -> int:
@@ -334,7 +349,10 @@ def _transcript(link: str, db: Path, transport: httpx.BaseTransport | None) -> i
 
         seconds = video.extra["seconds"]
         transcriber = transcripts.Transcriber(client, key)
-        for start, end in transcripts.pieces(progress.get("next", 0), seconds):
+        begin = progress.get("next", 0)
+        if begin >= seconds:  # The video has been made shorter since.
+            store.add_transcript(video.id, begin, begin, "", TRANSCRIPT_MODEL, done=True)
+        for start, end in transcripts.pieces(begin, seconds):
             part = f"{transcripts.clock(start)} to {transcripts.clock(end)}"
             print(f"Transcribing {part} of {transcripts.clock(seconds)}...", flush=True)
             try:
@@ -342,6 +360,11 @@ def _transcript(link: str, db: Path, transport: httpx.BaseTransport | None) -> i
             except transcripts.TranscriptError as error:
                 _error(f"{error} Finished parts are saved. Run this again to carry on.")
                 return 1
+            if end - max(start, transcripts.last_time(text)) > QUIET_END:
+                _error(
+                    f"No speech was found at the end of {part}. "
+                    "If someone does speak there, the transcript is missing it."
+                )
             done = end >= seconds
             if not store.add_transcript(video.id, start, end, text, TRANSCRIPT_MODEL, done):
                 _error("Another run is making this transcript, so this one stopped.")
@@ -465,6 +488,8 @@ def _describe(number: int, item: SourceItem) -> str:
     if is_old:
         lines.append("Note: these details are over 30 days old. Run relearn videos to refresh them.")
     if item.kind == "video":
+        if extra.get("unavailable"):
+            lines.append("Note: this video is no longer on YouTube.")
         lines.append(_transcript_note(item))
     first, *rest = (_clean(line) for line in lines)
     return "\n".join([first, *(f"   {line}" for line in rest)])
@@ -473,9 +498,7 @@ def _describe(number: int, item: SourceItem) -> str:
 def _transcript_note(item: SourceItem) -> str:
     progress = item.extra.get("transcript")
     if not progress:
-        if item.extra.get("unavailable"):
-            return "Note: this video is no longer on YouTube."
-        return "Transcript: none yet."
+        return "Transcript: none yet." if not item.extra.get("unavailable") else "Transcript: none."
     if progress["done"] and not item.text:
         return "Transcript: nobody speaks in this video."
     part = "" if progress["done"] else f" Only up to {transcripts.clock(progress['next'])} so far."

@@ -58,6 +58,10 @@ def test_piece():
         ("[0:05] One\n[20:00] Two", "[30:05] One\n[50:00] Two"),
         ("[30:05] One\n[50:00] Two", "[30:05] One\n[50:00] Two"),
         ("[00:00:05] One\n[00:35:00] Two", "[30:05] One\n[1:05:00] Two"),
+        ("[16:00] One\n[29:00] Two", "[46:00] One\n[59:00] Two"),
+        ("[29:58] One\n[31:00] Two", "[29:58] One\n[31:00] Two"),
+        ("[0:00] One [0:30] Two", "[30:00] One [30:30] Two"),
+        ("[0:00 - 0:30] One\n[0:30 - 1:00] Two", "[30:00] One\n[30:30] Two"),
         ("No times", "[30:00] No times"),
         ("[0:05] One\nmore of it", "[30:05] One\nmore of it"),
     ],
@@ -66,7 +70,7 @@ def test_times_count_from_the_start_of_the_video(said, text):
     assert Fake(spoken(said)).transcriber.piece(LINK, 1800, 3600) == text
 
 
-@pytest.mark.parametrize("said", ["(no speech)", "[0:00] (No speech).", " (no speech)\n"])
+@pytest.mark.parametrize("said", ["(no speech)", "[0:00] (No speech).", " (no speech)\n", "[0:00] (no speech)\n[0:30] (no speech)"])
 def test_no_speech(said):
     assert Fake(spoken(said)).transcriber.piece(LINK, 0, 100) == ""
 

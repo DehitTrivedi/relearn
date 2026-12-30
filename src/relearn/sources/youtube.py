@@ -46,21 +46,21 @@ class YouTubeSource:
         query = " ".join(topic.split())
         found = self._get("search", {"part": "id", "type": "video", "q": query, "maxResults": limit})
         ids = [i["id"].get("videoId") for i in found if isinstance(i.get("id"), dict)]
-        return self.details([i for i in ids if i])
+        ids = list(dict.fromkeys(i for i in ids if i and isinstance(i, str)))
+        details = self.details(ids) if ids else {}
+        return [item for i in ids if (item := details.get(i))]
 
-    def details(self, ids: list[str]) -> list[SourceItem]:
-        """Read videos by ID, in the order asked. Videos that are gone are left out."""
-        found: dict[str, SourceItem] = {}
-        for start in range(0, len(ids), MAX_IDS):
-            params = {
-                "part": "snippet,contentDetails,statistics,status",
-                "id": ",".join(ids[start : start + MAX_IDS]),
-                "maxResults": MAX_IDS,
-            }
-            for video in self._get("videos", params):
-                if item := _read(video):
-                    found[item.extra["video_id"]] = item
-        return [found[i] for i in dict.fromkeys(ids) if i in found]
+    def details(self, ids: list[str]) -> dict[str, SourceItem | None]:
+        """Read up to 50 videos by ID.
+
+        A video that is gone is left out. One whose details could not be read gives None.
+        """
+        params = {
+            "part": "snippet,contentDetails,statistics,status",
+            "id": ",".join(ids),
+            "maxResults": MAX_IDS,
+        }
+        return {video["id"]: _read(video) for video in self._get("videos", params) if "id" in video}
 
     def _get(self, path: str, params: dict[str, Any]) -> list[dict[str, Any]]:
         # A key that cannot go in a header would show up in the error that httpx raises.
@@ -87,9 +87,8 @@ class YouTubeSource:
         if status != 200:
             raise YouTubeError(f"YouTube answered with status {status}.")
         try:
-            items = response.json().get("items") or []
-            return [item for item in items if isinstance(item, dict)]
-        except (AttributeError, TypeError, ValueError) as error:
+            return [item for item in response.json()["items"] if isinstance(item, dict)]
+        except (KeyError, TypeError, ValueError) as error:
             raise YouTubeError("YouTube gave an answer that could not be read.") from error
 
 

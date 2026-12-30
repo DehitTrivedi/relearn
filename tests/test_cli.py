@@ -540,7 +540,8 @@ def test_old_details_are_refreshed_and_removed_videos_keep_their_link(videos, ca
     assert main(["videos", "trees"], videos.transport) == 0
     out = capsys.readouterr().out
     assert "1 new, 0 updated." in out
-    assert "Refreshed the details of 2 older videos. 1 are no longer on YouTube" in out
+    assert "Refreshed the details of 1 older videos." in out
+    assert "1 older videos are no longer on YouTube" in out
     assert videos.details == [["new"], ["abc", "lost"]]
 
     main(["show", "graphs"])
@@ -548,7 +549,75 @@ def test_old_details_are_refreshed_and_removed_videos_keep_their_link(videos, ca
     assert "1. Video abc" in out
     assert "2. YouTube video\n   https://www.youtube.com/watch?v=lost\n" in out
     assert "Video lost" not in out
+    assert "Note: this video is no longer on YouTube." in out
     assert "Transcript: 13 characters" in out
     videos.details = []
     main(["videos", "trees"], videos.transport)
     assert videos.details == [["new"]]
+
+
+def test_refresh_still_runs_when_the_search_fails(videos, capsys):
+    videos.add(make_video("abc"))
+    main(["videos", "graphs"], videos.transport)
+    age(31)
+    videos.search_answer = httpx.Response(429)
+    capsys.readouterr()
+    assert main(["videos", "graphs"], videos.transport) == 1
+    captured = capsys.readouterr()
+    assert "Refreshed the details of 1 older videos." in captured.out
+    assert "limit reached" in captured.err
+
+
+def test_unreadable_details_do_not_mark_a_video_as_gone(videos, capsys):
+    videos.add(make_video("abc"))
+    main(["videos", "graphs"], videos.transport)
+    age(21)
+    videos.found = []
+    videos.videos["abc"] = make_video("abc", statistics={"viewCount": "n/a"})
+    capsys.readouterr()
+    main(["videos", "graphs"], videos.transport)
+    main(["show", "graphs"])
+    out = capsys.readouterr().out
+    assert "1. Video abc" in out
+    assert "no longer on YouTube" not in out
+
+
+def test_each_batch_of_refreshed_videos_is_saved(videos, capsys):
+    videos.add(*(make_video(f"v{n}") for n in range(50)))
+    main(["videos", "graphs", "--limit", "50"], videos.transport)
+    videos.add(make_video("last"))
+    main(["videos", "graphs"], videos.transport)
+    age(21)
+    videos.found, videos.details, videos.fail_after = [], [], 1
+    assert main(["videos", "graphs"], videos.transport) == 1
+    assert [len(ids) for ids in videos.details] == [50, 1]
+    with Store("data/relearn.db") as store:
+        old = store.videos_before(datetime.now(UTC) - timedelta(days=20))
+    assert [video.extra["video_id"] for video in old] == ["last"]
+
+
+def test_video_that_became_shorter_is_finished(videos, capsys):
+    videos.add(make_video("abc", **length("PT1H")))
+    main(["videos", "graphs"], videos.transport)
+    videos.said = [spoken("[0:00] One\n[29:00] More"), httpx.Response(429)]
+    main(["transcript", VIDEO], videos.transport)
+    videos.add(make_video("abc", **length("PT29M")))
+    main(["videos", "graphs"], videos.transport)
+    assert main(["transcript", VIDEO], videos.transport) == 0
+    assert len(videos.pieces) == 2
+    capsys.readouterr()
+    main(["show", "graphs"])
+    assert "so far" not in capsys.readouterr().out
+
+
+def test_transcript_that_ends_early_gives_a_warning(videos, capsys):
+    videos.add(make_video("abc", **length("PT30M")))
+    main(["videos", "graphs"], videos.transport)
+    videos.said = [spoken("[0:00] One\n[9:30] Two")]
+    assert main(["transcript", VIDEO], videos.transport) == 0
+    assert "No speech was found at the end of 0:00 to 30:00." in capsys.readouterr().err
+
+
+def test_broken_characters_in_a_topic(videos):
+    videos.add(make_video("abc"))
+    assert main(["videos", "graphs \udcff"], videos.transport) == 0

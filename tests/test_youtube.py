@@ -83,7 +83,7 @@ def test_search_with_no_results_asks_once():
 
 def test_hidden_views_and_open_license():
     video = make_video("a", statistics={}, status={"license": "creativeCommon"})
-    [item] = Fake(videos(video)).source.details(["a"])
+    item = Fake(videos(video)).source.details(["a"])["a"]
     assert (item.metrics, item.license) == ({}, "Creative Commons")
 
 
@@ -93,19 +93,24 @@ def test_hidden_views_and_open_license():
 )
 def test_length(length, seconds):
     video = make_video("a", contentDetails={"duration": length})
-    [item] = Fake(videos(video)).source.details(["a"])
+    item = Fake(videos(video)).source.details(["a"])["a"]
     assert item.extra["seconds"] == seconds
 
 
-def test_details_are_asked_for_50_at_a_time():
-    ids = [f"v{n}" for n in range(51)]
-    fake = Fake(videos(*map(make_video, ids[:50])), videos(make_video("v50")))
-    assert [i.extra["video_id"] for i in fake.source.details(ids)] == ids
-    assert [len(r.url.params["id"].split(",")) for r in fake.requests] == [50, 1]
+def test_unreadable_details_are_not_the_same_as_gone():
+    odd = make_video("odd", statistics={"viewCount": "n/a"})
+    details = Fake(videos(make_video("a"), odd)).source.details(["a", "odd", "gone"])
+    assert list(details) == ["a", "odd"]
+    assert details["odd"] is None
+
+
+def test_search_result_with_an_odd_id_is_left_out():
+    fake = Fake(found(5, "a"), videos(make_video("a")))
+    assert len(fake.source.search("graphs", 3)) == 1
 
 
 def test_gone_keeps_only_the_link():
-    [item] = Fake(videos(make_video("a", description="Text"))).source.details(["a"])
+    item = Fake(videos(make_video("a", description="Text"))).source.details(["a"])["a"]
     left = gone(item)
     assert (left.id, left.url) == (item.id, item.url)
     assert (left.title, left.summary, left.authors, left.metrics) == ("YouTube video", "", [], {})
@@ -130,6 +135,8 @@ def error(status, reason):
         (error(500, "x"), "status 500"),
         (httpx.Response(200, text="<html>"), "could not be read"),
         (httpx.Response(200, json=[]), "could not be read"),
+        (httpx.Response(200, json={}), "could not be read"),
+        (httpx.Response(200, json={"items": None}), "could not be read"),
         (httpx.ConnectError(KEY), "Could not reach YouTube"),
     ],
 )

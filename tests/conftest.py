@@ -263,6 +263,8 @@ class FakeVideos:
         self.videos = {}
         self.found = []
         self.said = []
+        self.search_answer = None
+        self.fail_after = None
         self.details = []
         self.pieces = []
 
@@ -276,11 +278,15 @@ class FakeVideos:
 
     def handle(self, request):
         path = request.url.path
+        if path == "/youtube/v3/search" and self.search_answer:
+            return self.search_answer
         if path == "/youtube/v3/search":
             return httpx.Response(200, json={"items": [{"id": {"videoId": i}} for i in self.found]})
         if path == "/youtube/v3/videos":
             ids = request.url.params["id"].split(",")
             self.details.append(ids)
+            if self.fail_after is not None and len(self.details) > self.fail_after:
+                return httpx.Response(500)
             items = [self.videos[i] for i in ids if i in self.videos]
             return httpx.Response(200, json={"items": items})
         if path == "/v1beta/interactions":
