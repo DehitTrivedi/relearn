@@ -1,6 +1,6 @@
 # Design
 
-This is the full design. Only the GitHub source, the papers source and the local index are built so far. [PLAN.md](../PLAN.md) lists the rest.
+This is the full design. Only the GitHub source, the papers source, the model router and the local index are built so far. [PLAN.md](../PLAN.md) lists the rest.
 
 ## What Relearn is
 
@@ -66,6 +66,8 @@ I label 10 sources by hand. Relearn is tuned on 6 of them, and 4 are kept aside 
 SQLite on the Mac mini is only an index. It must be possible to rebuild it from Drive.
 
 Drive is not connected yet, so for now `data/relearn.db` is the only copy of what has been found. Running the same searches again will fill it again, but results may change.
+
+What models have cost, and their saved answers, are in `data/models.db`. That file is not part of the index and cannot be rebuilt.
 
 ## Google access
 

@@ -2,9 +2,10 @@ from pathlib import Path
 
 import httpx
 import pytest
-from conftest import arxiv_entry, make_repo, make_tree
+from conftest import arxiv_entry, completion, make_repo, make_tree
 
 from relearn.cli import main
+from relearn.model_store import NANO, ModelStore
 
 
 def test_github_then_show(github, capsys):
@@ -165,3 +166,66 @@ def test_no_saved_repos(papers):
 def test_papers_with_no_results(papers, capsys):
     assert main(["papers", "graphs"], papers.transport) == 0
     assert "0 new, 0 updated." in capsys.readouterr().out
+
+
+@pytest.fixture
+def key(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "key")
+
+
+def test_ask(models, key, capsys):
+    models.answer = completion("One\n\nTwo")
+    assert main(["ask", "What is a graph?"], models.transport) == 0
+    out = capsys.readouterr().out
+    assert out == "One\n\nTwo\n\nCost $0.0004. This month: $0.0004 of $10.00.\n"
+    assert Path("data/models.db").is_file()
+
+
+def test_ask_again_uses_saved_answer(models, key, capsys):
+    main(["ask", "What is a graph?"], models.transport)
+    capsys.readouterr()
+    assert main(["ask", "What is a graph?"], models.transport) == 0
+    assert "Saved answer, no cost. This month: $0.0004 of $10.00." in capsys.readouterr().out
+    assert len(models.requests) == 1
+    main(["ask", "What is a graph?", "--fresh"], models.transport)
+    assert len(models.requests) == 2
+
+
+def test_ask_another_model(models, key):
+    main(["ask", "What is a graph?", "--model", "sonnet"], models.transport)
+    assert b"anthropic/claude-sonnet-5.6" in models.requests[0].content
+
+
+def test_ask_rounds_small_costs_up(models, key, capsys):
+    models.answer = completion(cost=0.00000012)
+    main(["ask", "Hi"], models.transport)
+    assert "Cost $0.0001. This month: $0.0001 of" in capsys.readouterr().out
+
+
+def test_ask_without_key(models, capsys):
+    assert main(["ask", "What is a graph?"], models.transport) == 1
+    assert "OPENROUTER_API_KEY" in capsys.readouterr().err
+    assert models.requests == []
+
+
+def test_ask_over_limit(models, key, capsys):
+    with ModelStore("data/models.db", 10 * NANO) as store:
+        store.reserve("other", 10 * NANO)
+    assert main(["ask", "What is a graph?"], models.transport) == 1
+    err = capsys.readouterr().err
+    assert "$10.0000 of this month's $10.00 limit is already used" in err
+    assert models.requests == []
+
+
+def test_ask_when_model_fails(models, key, capsys):
+    models.answer = httpx.Response(429)
+    assert main(["ask", "What is a graph?"], models.transport) == 1
+    assert "OpenRouter limit reached" in capsys.readouterr().err
+
+
+def test_ask_cleans_control_characters(models, key, capsys):
+    models.answer = completion("a\x1b[31mb\tc\r\nd\n    e")
+    main(["ask", "Hi"], models.transport)
+    out = capsys.readouterr().out
+    assert "\x1b" not in out and "\r" not in out
+    assert out.startswith("a [31mb\tc\nd\n    e\n")
