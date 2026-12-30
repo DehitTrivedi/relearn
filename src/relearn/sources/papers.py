@@ -5,8 +5,9 @@ Only details and abstracts are read. Nothing here downloads a paper.
 
 import re
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from datetime import UTC, datetime
+from itertools import zip_longest
 from typing import Any
 from urllib.parse import quote
 from xml.etree import ElementTree
@@ -176,6 +177,21 @@ class OpenAlexSource:
             license=(work.get("primary_location") or {}).get("license"),
             citations=work.get("cited_by_count"),
         )
+
+
+def find_papers(
+    searches: dict[str, Callable[[], list[SourceItem]]],
+    failed: Callable[[str, PaperSourceError], None],
+) -> Iterator[SourceItem]:
+    """Run every search, then take a result from each in turn. A failed search is reported."""
+    results = []
+    for name, search in searches.items():
+        try:
+            results.append(search())
+        except PaperSourceError as error:
+            failed(name, error)
+    for row in zip_longest(*results):
+        yield from (paper for paper in row if paper)
 
 
 def _paper(

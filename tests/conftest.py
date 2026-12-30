@@ -111,3 +111,39 @@ def arxiv_entry(number, title="A paper", more=""):
 
 def arxiv_feed(*entries):
     return httpx.Response(200, text=ATOM.format("".join(entries)))
+
+
+class FakePapers:
+    """Answers like the three paper APIs and records what was asked."""
+
+    def __init__(self):
+        self.arxiv, self.by_id, self.scholar, self.openalex = [], [], [], []
+        self.overrides = {}
+        self.requests = []
+
+    @property
+    def transport(self):
+        return httpx.MockTransport(self.handle)
+
+    def asked(self, host):
+        return [r for r in self.requests if r.url.host == host]
+
+    def handle(self, request):
+        self.requests.append(request)
+        host = request.url.host
+        if host in self.overrides:
+            return self.overrides[host]
+        if host == "export.arxiv.org":
+            return arxiv_feed(*(self.by_id if "id_list" in request.url.params else self.arxiv))
+        if host == "api.semanticscholar.org":
+            return httpx.Response(200, json={"data": self.scholar})
+        if host == "api.openalex.org":
+            return httpx.Response(200, json={"results": self.openalex})
+        raise AssertionError(f"unexpected request: {request.url}")
+
+
+@pytest.fixture
+def papers(monkeypatch):
+    monkeypatch.setattr("relearn.sources.papers.ARXIV_WAIT", 0)
+    monkeypatch.setenv("OPENALEX_API_KEY", "key")
+    return FakePapers()

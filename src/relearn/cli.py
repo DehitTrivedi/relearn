@@ -9,8 +9,9 @@ from pathlib import Path
 
 import httpx
 
-from relearn.config import DEFAULT_DB, github_token, load_env
+from relearn.config import DEFAULT_DB, github_token, load_env, openalex_key, semantic_scholar_key
 from relearn.models import SourceItem
+from relearn.sources import papers
 from relearn.sources.github import MAX_LIMIT, GitHubError, GitHubSource, RateLimitError, make_client
 from relearn.store import Store
 
@@ -29,6 +30,8 @@ def main(argv: Sequence[str] | None = None, transport: httpx.BaseTransport | Non
     load_env()
     if args.command == "github":
         return _github(args.topic, args.limit, args.db, transport)
+    if args.command == "papers":
+        return _papers(args.topic, args.limit, args.db, transport)
     return _show(args.topic, args.db)
 
 
@@ -39,10 +42,14 @@ def _parser() -> argparse.ArgumentParser:
 
     parser = argparse.ArgumentParser(prog="relearn", description="Collect learning material.")
     commands = parser.add_subparsers(dest="command", required=True)
-    github = commands.add_parser("github", parents=[shared], help="find and save GitHub repos")
-    github.add_argument(
-        "--limit", type=_limit, default=9, help=f"repos to save, 1 to {MAX_LIMIT} (default: 9)"
-    )
+    for name, help, things in (
+        ("github", "find and save GitHub repos", "repos"),
+        ("papers", "find and save papers", "papers"),
+    ):
+        command = commands.add_parser(name, parents=[shared], help=help)
+        command.add_argument(
+            "--limit", type=_limit, default=9, help=f"{things} to save, 1 to {MAX_LIMIT} (default: 9)"
+        )
     commands.add_parser("show", parents=[shared], help="show what is saved for a topic")
     return parser
 
@@ -81,6 +88,42 @@ def _github(topic: str, limit: int, db: Path, transport: httpx.BaseTransport | N
     return 1 if failure else 0
 
 
+def _papers(topic: str, limit: int, db: Path, transport: httpx.BaseTransport | None) -> int:
+    failures = 0
+
+    def failed(name: str, error: papers.PaperSourceError) -> None:
+        nonlocal failures
+        failures += 1
+        _error(f"The {name} search failed. {error}")
+
+    with papers.make_client(transport) as client, Store(db) as store:
+        arxiv = papers.ArxivSource(client)
+        scholar = papers.SemanticScholarSource(client, semantic_scholar_key())
+        searches = {
+            "arXiv": lambda: arxiv.search(topic, limit),
+            "Semantic Scholar": lambda: scholar.search(topic, limit),
+        }
+        if key := openalex_key():
+            searches["OpenAlex"] = lambda: papers.OpenAlexSource(client, key).search(topic, limit)
+        else:
+            _error("Skipped OpenAlex. Set OPENALEX_API_KEY in .env to use it.")
+        searches["most linked"] = lambda: arxiv.by_ids(store.most_linked(topic, limit))
+
+        saved: dict[str, bool] = {}  # Each paper saved in this run, and if it is new.
+        for item in papers.find_papers(searches, failed):
+            result = store.save_paper(item, topic)
+            for old in result.replaced:
+                saved.pop(old, None)
+            if result.id not in saved:
+                saved[result.id] = result.is_new
+                print(f"Saved {_clean(item.title)}")
+            if len(saved) == limit:
+                break
+    new = sum(saved.values())
+    print(f"{new} new, {len(saved) - new} updated.")
+    return 1 if failures else 0
+
+
 def _show(topic: str, db: Path) -> int:
     items: list[SourceItem] = []
     topics: list[str] = []
@@ -102,9 +145,20 @@ def _describe(number: int, item: SourceItem) -> str:
     facts = [f"{value:,} {name}" for name, value in item.metrics.items()]
     if extra.get("last_push"):
         facts.append(f"last push {extra['last_push'][:10]}")
-    facts.append(f"license: {item.license or 'none found'}")
+    if item.kind == "paper":
+        if item.published:
+            facts.insert(0, str(item.published.year))
+        if item.license:
+            facts.append(f"license: {item.license}")
+    else:
+        facts.append(f"license: {item.license or 'none found'}")
 
-    lines = [f"{number}. {item.title}", item.url, ", ".join(facts)]
+    lines = [f"{number}. {item.title}", item.url]
+    if item.kind == "paper" and item.authors:
+        more = f", and {len(item.authors) - 3} more" if len(item.authors) > 3 else ""
+        lines.append(", ".join(item.authors[:3]) + more)
+    if facts:
+        lines.append(", ".join(facts))
     if item.summary:
         lines.append(item.summary)
     if item.links:

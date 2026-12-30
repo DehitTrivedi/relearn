@@ -2,7 +2,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from conftest import make_repo, make_tree
+from conftest import arxiv_entry, make_repo, make_tree
 
 from relearn.cli import main
 
@@ -74,3 +74,94 @@ def test_bad_arguments(args):
     with pytest.raises(SystemExit) as caught:
         main(args)
     assert caught.value.code == 2
+
+
+def work(number, **changes):
+    return {"id": f"https://openalex.org/W{number}", "title": f"Work {number}"} | changes
+
+
+def test_papers_then_show(papers, capsys):
+    names = ["Ann One", "Bob Two", "Cy Three", "Di Four", "Ed Five"]
+    papers.openalex = [
+        work(
+            1,
+            doi="10.1000/a",
+            cited_by_count=1234,
+            publication_date="2016-09-09",
+            authorships=[{"author": {"display_name": name}} for name in names],
+        )
+    ]
+    assert main(["papers", "Graphs"], papers.transport) == 0
+    out = capsys.readouterr().out
+    assert "Saved Work 1\n" in out
+    assert "1 new, 0 updated." in out
+
+    assert main(["show", "graphs"]) == 0
+    out = capsys.readouterr().out
+    assert "1. Work 1\n   https://doi.org/10.1000/a\n" in out
+    assert "Ann One, Bob Two, Cy Three, and 2 more" in out
+    assert "2016, 1,234 citations" in out
+
+    main(["papers", "graphs"], papers.transport)
+    assert "0 new, 1 updated." in capsys.readouterr().out
+
+
+def test_same_paper_from_two_sources_counts_once(papers, capsys):
+    papers.arxiv = [arxiv_entry("1609.02907", "Same")]
+    papers.scholar = [{"paperId": "p1", "title": "Same", "externalIds": {"ArXiv": "1609.02907"}}]
+    papers.openalex = [work(1), work(2)]
+    assert main(["papers", "graphs", "--limit", "2"], papers.transport) == 0
+    out = capsys.readouterr().out
+    assert out.count("Saved Same") == 1
+    assert "Saved Work 1" in out
+    assert "Work 2" not in out
+    assert "2 new, 0 updated." in out
+
+
+def test_papers_joined_during_a_run_do_not_use_up_the_limit(papers, capsys):
+    papers.arxiv = [arxiv_entry("1609.02907", "Preprint"), arxiv_entry("1801.00001", "Other")]
+    papers.scholar = [{"paperId": "p1", "title": "Journal", "externalIds": {"DOI": "10.1000/a"}}]
+    both = {"arxiv": "https://arxiv.org/abs/1609.02907"}
+    papers.openalex = [work(1, doi="10.1000/a", ids=both)]
+    # The third result joins the first two, which leaves room for one more.
+    assert main(["papers", "graphs", "--limit", "3"], papers.transport) == 0
+    assert "2 new, 0 updated." in capsys.readouterr().out
+
+
+def test_one_source_failing_keeps_the_rest(papers, capsys):
+    papers.arxiv = [arxiv_entry("1609.02907", "Kept")]
+    papers.overrides["api.semanticscholar.org"] = httpx.Response(429)
+    assert main(["papers", "graphs"], papers.transport) == 1
+    captured = capsys.readouterr()
+    assert "Saved Kept" in captured.out
+    assert "1 new, 0 updated." in captured.out
+    assert "Semantic Scholar limit reached" in captured.err
+
+
+def test_missing_openalex_key(papers, capsys, monkeypatch):
+    monkeypatch.delenv("OPENALEX_API_KEY")
+    papers.arxiv = [arxiv_entry("1609.02907")]
+    assert main(["papers", "graphs"], papers.transport) == 0
+    assert "OPENALEX_API_KEY" in capsys.readouterr().err
+    assert papers.asked("api.openalex.org") == []
+
+
+def test_most_linked_papers_are_included(github, papers, capsys):
+    github.starred = [make_repo(1), make_repo(2)]
+    for name in ("owner/repo-1", "owner/repo-2"):
+        github.readmes[name] = "https://arxiv.org/abs/1706.03762"
+    main(["github", "graphs"], github.transport)
+    papers.by_id = [arxiv_entry("1706.03762", "Linked")]
+    assert main(["papers", "graphs"], papers.transport) == 0
+    assert "Saved Linked" in capsys.readouterr().out
+
+
+def test_no_saved_repos(papers):
+    papers.arxiv = [arxiv_entry("1609.02907")]
+    main(["papers", "graphs"], papers.transport)
+    assert [r for r in papers.asked("export.arxiv.org") if "id_list" in r.url.params] == []
+
+
+def test_papers_with_no_results(papers, capsys):
+    assert main(["papers", "graphs"], papers.transport) == 0
+    assert "0 new, 0 updated." in capsys.readouterr().out
