@@ -254,3 +254,45 @@ def spoken(text, status="completed"):
     """An answer in the shape that Gemini gives."""
     step = {"type": "model_output", "content": [{"type": "text", "text": text}]}
     return httpx.Response(200, json={"status": status, "steps": [step]})
+
+
+class FakeVideos:
+    """Answers like YouTube and Gemini, and records what was asked."""
+
+    def __init__(self):
+        self.videos = {}
+        self.found = []
+        self.said = []
+        self.details = []
+        self.pieces = []
+
+    @property
+    def transport(self):
+        return httpx.MockTransport(self.handle)
+
+    def add(self, *videos):
+        self.videos |= {video["id"]: video for video in videos}
+        self.found = [video["id"] for video in videos]
+
+    def handle(self, request):
+        path = request.url.path
+        if path == "/youtube/v3/search":
+            return httpx.Response(200, json={"items": [{"id": {"videoId": i}} for i in self.found]})
+        if path == "/youtube/v3/videos":
+            ids = request.url.params["id"].split(",")
+            self.details.append(ids)
+            items = [self.videos[i] for i in ids if i in self.videos]
+            return httpx.Response(200, json={"items": items})
+        if path == "/v1beta/interactions":
+            video = json.loads(request.content)["input"][0]
+            part = video["processing"]
+            self.pieces.append((video["uri"], part["start_offset"], part["end_offset"]))
+            return self.said.pop(0) if self.said else spoken("[0:00] Hello.")
+        raise AssertionError(f"unexpected request: {request.url}")
+
+
+@pytest.fixture
+def videos(monkeypatch):
+    monkeypatch.setenv("YOUTUBE_API_KEY", "key")
+    monkeypatch.setenv("GEMINI_API_KEY", "key")
+    return FakeVideos()

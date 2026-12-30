@@ -1,13 +1,15 @@
 import sqlite3
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
 import pytest
-from conftest import arxiv_entry, completion, make_repo, make_tree, scraped
+from conftest import arxiv_entry, completion, make_repo, make_tree, make_video, scraped, spoken
 
 from relearn import config
 from relearn.cli import main
 from relearn.model_store import NANO, ModelStore
+from relearn.store import Store
 
 
 def test_github_then_show(github, capsys):
@@ -76,6 +78,8 @@ def test_fetched_text_cannot_control_the_terminal(github, capsys):
         ["github", "x", "--limit", "0"],
         ["web", "x", "--limit", "11"],
         ["read", "x", "--limit", "11"],
+        ["videos", "x", "--limit", "51"],
+        ["transcript"],
         ["github", " "],
         [],
     ])
@@ -397,3 +401,154 @@ def test_search_is_not_paid_for_if_it_cannot_be_saved(web, tmp_path):
     with pytest.raises(sqlite3.DatabaseError):
         main(["web", "graphs", "--db", str(bad)], web.transport)
     assert web.searches == []
+
+
+VIDEO = "https://www.youtube.com/watch?v=abc"
+
+
+def length(text):
+    return {"contentDetails": {"duration": text}}
+
+
+def test_videos_transcript_then_show(videos, capsys):
+    videos.add(make_video("abc", description="About graphs. https://arxiv.org/abs/1609.02907"))
+    assert main(["videos", "Graphs"], videos.transport) == 0
+    out = capsys.readouterr().out
+    assert "Saved Video abc" in out
+    assert "1 new, 0 updated." in out
+    main(["show", "graphs"])
+    out = capsys.readouterr().out
+    assert f"1. Video abc\n   {VIDEO}\n   A channel\n   2026-01-02, 12:34, 1,234 views\n" in out
+    assert "Links: 1 arXiv" in out
+    assert "Transcript: none yet." in out
+
+    videos.said = [spoken("[0:00] See https://made-up.example/x and https://arxiv.org/abs/2001.00001")]
+    assert main(["transcript", "https://youtu.be/abc?t=5"], videos.transport) == 0
+    assert "Saved a transcript of" in capsys.readouterr().out
+    assert videos.pieces == [(VIDEO, "0s", "754s")]
+    main(["videos", "graphs"], videos.transport)
+    assert "0 new, 1 updated." in capsys.readouterr().out
+    main(["show", "graphs"])
+    out = capsys.readouterr().out
+    assert "written by gemini-helium, so it may contain mistakes." in out
+    assert "Links: 1 arXiv" in out
+
+    assert main(["transcript", VIDEO], videos.transport) == 0
+    assert "Nothing was sent" in capsys.readouterr().out
+    assert len(videos.pieces) == 1
+
+
+@pytest.mark.parametrize(
+    ("args", "name"),
+    [(["videos", "graphs"], "YOUTUBE_API_KEY"), (["transcript", VIDEO], "GEMINI_API_KEY")],
+)
+def test_missing_video_keys(videos, capsys, monkeypatch, args, name):
+    monkeypatch.delenv(name)
+    assert main(args, videos.transport) == 1
+    assert f"Set {name} in .env" in capsys.readouterr().err
+
+
+def test_transcript_carries_on_after_a_failure(videos, capsys):
+    videos.add(make_video("abc", **length("PT1H10M")))
+    main(["videos", "graphs"], videos.transport)
+    videos.said = [spoken("[0:00] One"), httpx.Response(429)]
+    assert main(["transcript", VIDEO], videos.transport) == 1
+    assert "Finished parts are saved." in capsys.readouterr().err
+    main(["show", "graphs"])
+    assert "Only up to 30:00 so far." in capsys.readouterr().out
+
+    videos.said = [spoken("[0:00] Two"), spoken("[0:00] Three")]
+    assert main(["transcript", VIDEO], videos.transport) == 0
+    assert [piece[1:] for piece in videos.pieces] == [
+        ("0s", "1800s"),
+        ("1800s", "3600s"),
+        ("1800s", "3600s"),
+        ("3600s", "4200s"),
+    ]
+    with Store("data/relearn.db") as store:
+        assert store.items("graphs")[0].text == "[0:00] One\n[30:00] Two\n[1:00:00] Three"
+
+
+@pytest.mark.parametrize(
+    ("video", "message"),
+    [
+        (make_video("abc", **length("P0D")), "live or has not started"),
+        (make_video("abc", **length("PT3H1S")), "over 3 hours"),
+    ],
+)
+def test_videos_that_cannot_be_transcribed(videos, capsys, video, message):
+    videos.add(video)
+    main(["videos", "graphs"], videos.transport)
+    assert main(["transcript", VIDEO], videos.transport) == 1
+    assert message in capsys.readouterr().err
+    assert videos.pieces == []
+
+
+def test_transcript_needs_a_saved_video(videos, capsys):
+    assert main(["transcript", VIDEO], videos.transport) == 1
+    assert "not saved yet" in capsys.readouterr().err
+    assert not Path("data").exists()
+    videos.add(make_video("other"))
+    main(["videos", "graphs"], videos.transport)
+    assert main(["transcript", VIDEO], videos.transport) == 1
+    assert "not saved yet" in capsys.readouterr().err
+    for link in ("https://example.com/a", "https://www.youtube.com/@channel", "abc"):
+        assert main(["transcript", link], videos.transport) == 1
+        assert "not a link to a YouTube video" in capsys.readouterr().err
+
+
+def test_silent_video(videos, capsys):
+    videos.add(make_video("abc"))
+    main(["videos", "graphs"], videos.transport)
+    videos.said = [spoken("(no speech)")]
+    assert main(["transcript", VIDEO], videos.transport) == 0
+    main(["show", "graphs"])
+    assert "Transcript: nobody speaks in this video." in capsys.readouterr().out
+
+
+def age(days):
+    """Make every saved item older."""
+    with Store("data/relearn.db") as store:
+        for item in store.videos_before(datetime.now(UTC) + timedelta(days=1)):
+            old = item.model_copy(update={"fetched_at": item.fetched_at - timedelta(days=days)})
+            store.save_video(old, None)
+
+
+def test_old_details_are_hidden(videos, capsys):
+    videos.add(make_video("abc", description="Words"))
+    main(["videos", "graphs"], videos.transport)
+    main(["transcript", VIDEO], videos.transport)
+    age(31)
+    capsys.readouterr()
+    main(["show", "graphs"])
+    out = capsys.readouterr().out
+    assert f"1. YouTube video\n   {VIDEO}\n" in out
+    assert "over 30 days old" in out
+    assert "Transcript: 13 characters" in out
+    assert not any(detail in out for detail in ("Video abc", "views", "Words", "12:34", "A channel"))
+
+
+def test_old_details_are_refreshed_and_removed_videos_keep_their_link(videos, capsys):
+    videos.add(make_video("abc"), make_video("lost"))
+    main(["videos", "graphs"], videos.transport)
+    main(["transcript", "https://youtu.be/lost"], videos.transport)
+    age(21)
+    del videos.videos["lost"]
+    videos.add(make_video("new"))
+    videos.details = []
+    capsys.readouterr()
+    assert main(["videos", "trees"], videos.transport) == 0
+    out = capsys.readouterr().out
+    assert "1 new, 0 updated." in out
+    assert "Refreshed the details of 2 older videos. 1 are no longer on YouTube" in out
+    assert videos.details == [["new"], ["abc", "lost"]]
+
+    main(["show", "graphs"])
+    out = capsys.readouterr().out
+    assert "1. Video abc" in out
+    assert "2. YouTube video\n   https://www.youtube.com/watch?v=lost\n" in out
+    assert "Video lost" not in out
+    assert "Transcript: 13 characters" in out
+    videos.details = []
+    main(["videos", "trees"], videos.transport)
+    assert videos.details == [["new"]]

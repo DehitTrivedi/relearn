@@ -5,33 +5,44 @@ import re
 import sys
 from collections import Counter
 from collections.abc import Callable, Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
 
+from relearn import transcripts
 from relearn.config import (
     DEFAULT_DB,
     DEFAULT_MODEL,
     DEFAULT_MODEL_DB,
     MODELS,
     MONTHLY_LIMIT_USD,
+    TRANSCRIPT_MODEL,
     exa_key,
     firecrawl_key,
+    gemini_key,
     github_token,
     load_env,
     openalex_key,
     openrouter_key,
     semantic_scholar_key,
+    youtube_key,
 )
+from relearn.links import classify
 from relearn.model_store import NANO, ModelStore, OverLimitError
-from relearn.models import SourceItem
+from relearn.models import SourceItem, url_id
 from relearn.router import ModelError, Router
-from relearn.sources import papers, web
+from relearn.sources import papers, web, youtube
 from relearn.sources.github import MAX_LIMIT, GitHubError, GitHubSource, RateLimitError, make_client
 from relearn.store import Store
 
 MAX_PAGES = 10  # One Exa search costs more above this, and Firecrawl's free plan reads 10 a minute.
 MAX_READ_FAILURES = 3
+MAX_VIDEOS = 50  # One YouTube search gives no more than this.
+MAX_VIDEO_SECONDS = 3 * 60 * 60
+# YouTube says details must be refreshed or deleted within 30 days.
+REFRESH_AFTER = timedelta(days=20)
+HIDE_AFTER = timedelta(days=30)
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]+")
 CONTROL_IN_LINES = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]+")
 LINK_NAMES = {
@@ -54,15 +65,20 @@ def main(argv: Sequence[str] | None = None, transport: httpx.BaseTransport | Non
         return _web(args.topic, args.limit, args.db, transport)
     if args.command == "read":
         return _read(args.topic, args.limit, args.db, transport)
+    if args.command == "videos":
+        return _videos(args.topic, args.limit, args.db, transport)
+    if args.command == "transcript":
+        return _transcript(args.link, args.db, transport)
     if args.command == "ask":
         return _ask(args.question, args.model, args.fresh, transport)
     return _show(args.topic, args.db)
 
 
 def _parser() -> argparse.ArgumentParser:
-    shared = argparse.ArgumentParser(add_help=False)
+    saved = argparse.ArgumentParser(add_help=False)
+    saved.add_argument("--db", type=Path, default=DEFAULT_DB, help="default: %(default)s")
+    shared = argparse.ArgumentParser(add_help=False, parents=[saved])
     shared.add_argument("topic", type=_topic, help='for example "graph neural networks"')
-    shared.add_argument("--db", type=Path, default=DEFAULT_DB, help="default: %(default)s")
 
     parser = argparse.ArgumentParser(prog="relearn", description="Collect learning material.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -71,6 +87,7 @@ def _parser() -> argparse.ArgumentParser:
         ("papers", "find and save papers", "papers to save", 9, MAX_LIMIT),
         ("web", "find and save web pages (uses Exa credit)", "pages to save", 9, MAX_PAGES),
         ("read", "read the saved web pages (uses Firecrawl credits)", "pages to read", 5, MAX_PAGES),
+        ("videos", "find and save YouTube videos", "videos to save", 9, MAX_VIDEOS),
     ):
         command = commands.add_parser(name, parents=[shared], help=help)
         command.add_argument(
@@ -79,6 +96,10 @@ def _parser() -> argparse.ArgumentParser:
             default=default,
             help=f"{things}, 1 to {most} (default: {default})",
         )
+    transcript = commands.add_parser(
+        "transcript", parents=[saved], help="make a transcript of a saved YouTube video"
+    )
+    transcript.add_argument("link", type=_topic, help="the video's link, as relearn show gives it")
     commands.add_parser("show", parents=[shared], help="show what is saved for a topic")
     ask = commands.add_parser("ask", help="ask a model a question")
     ask.add_argument("question", type=_topic, help='for example "What is a graph?"')
@@ -250,6 +271,98 @@ def _failed_read(item: SourceItem, error: web.PageError) -> SourceItem:
     return item.model_copy(update={"extra": item.extra | notes})
 
 
+def _videos(topic: str, limit: int, db: Path, transport: httpx.BaseTransport | None) -> int:
+    key = youtube_key()
+    if not key:
+        _error("Set YOUTUBE_API_KEY in .env to search YouTube.")
+        return 1
+    new = updated = 0
+    with youtube.make_client(transport) as client, Store(db) as store:
+        source = youtube.YouTubeSource(client, key)
+        try:
+            for item in source.search(topic, limit):
+                if store.save_video(item, topic):
+                    new += 1
+                else:
+                    updated += 1
+                print(f"Saved {_clean(item.title)}")
+            print(f"{new} new, {updated} updated.")
+            _refresh_videos(source, store)
+        except youtube.YouTubeError as error:
+            _error(str(error))
+            return 1
+    return 0
+
+
+def _refresh_videos(source: youtube.YouTubeSource, store: Store) -> None:
+    """Fetch the details of older videos again, whatever their topic."""
+    old = store.videos_before(datetime.now(UTC) - REFRESH_AFTER)
+    if not old:
+        return
+    found = {item.id: item for item in source.details([v.extra["video_id"] for v in old])}
+    for video in old:
+        store.save_video(found.get(video.id) or youtube.gone(video), None)
+    lost = len(old) - len(found)
+    note = f" {lost} are no longer on YouTube, so only their links are kept." if lost else ""
+    print(f"Refreshed the details of {len(old)} older videos.{note}")
+
+
+def _transcript(link: str, db: Path, transport: httpx.BaseTransport | None) -> int:
+    key = gemini_key()
+    if not key:
+        _error("Set GEMINI_API_KEY in .env to make transcripts.")
+        return 1
+    known = classify(link.strip())
+    if not known or known.kind != "youtube" or "/watch?v=" not in known.url:
+        _error("That is not a link to a YouTube video.")
+        return 1
+    if not db.is_file():
+        _error('That video is not saved yet. Find it first with: relearn videos "<topic>"')
+        return 1
+    with transcripts.make_client(transport) as client, Store(db) as store:
+        video = store.item(url_id(known.url))
+        if not video or video.kind != "video":
+            _error('That video is not saved yet. Find it first with: relearn videos "<topic>"')
+            return 1
+        progress = video.extra.get("transcript", {})
+        if progress.get("done"):
+            print("This video already has a transcript. Nothing was sent.")
+            return 0
+        if problem := _cannot_transcribe(video):
+            _error(problem)
+            return 1
+
+        seconds = video.extra["seconds"]
+        transcriber = transcripts.Transcriber(client, key)
+        for start, end in transcripts.pieces(progress.get("next", 0), seconds):
+            part = f"{transcripts.clock(start)} to {transcripts.clock(end)}"
+            print(f"Transcribing {part} of {transcripts.clock(seconds)}...", flush=True)
+            try:
+                text = transcriber.piece(video.url, start, end)
+            except transcripts.TranscriptError as error:
+                _error(f"{error} Finished parts are saved. Run this again to carry on.")
+                return 1
+            done = end >= seconds
+            if not store.add_transcript(video.id, start, end, text, TRANSCRIPT_MODEL, done):
+                _error("Another run is making this transcript, so this one stopped.")
+                return 1
+        saved = store.item(video.id)
+    size = len(saved.text) if saved else 0
+    print(f"Saved a transcript of {size:,} characters." if size else "Nobody speaks in this video.")
+    return 0
+
+
+def _cannot_transcribe(video: SourceItem) -> str | None:
+    if video.extra.get("unavailable"):
+        return "This video is no longer on YouTube."
+    seconds = video.extra.get("seconds", 0)
+    if video.extra.get("is_live") or not seconds:
+        return "This video is live or has not started. Find it again once it has ended."
+    if seconds > MAX_VIDEO_SECONDS:
+        return "This video is over 3 hours long, which is too long to transcribe."
+    return None
+
+
 def _ask(question: str, model: str, fresh: bool, transport: httpx.BaseTransport | None) -> int:
     key = openrouter_key()
     if not key:
@@ -295,6 +408,9 @@ def _show(topic: str, db: Path) -> int:
 
 
 def _describe(number: int, item: SourceItem) -> str:
+    is_old = item.kind == "video" and datetime.now(UTC) - item.fetched_at > HIDE_AFTER
+    if is_old:
+        item = youtube.gone(item).model_copy(update={"text": item.text, "extra": item.extra})
     extra = item.extra
     facts = [f"{value:,} {name}" for name, value in item.metrics.items()]
     if extra.get("last_push"):
@@ -307,6 +423,13 @@ def _describe(number: int, item: SourceItem) -> str:
     elif item.kind == "page":
         if item.published:
             facts.insert(0, f"{item.published:%Y-%m-%d}")
+    elif item.kind == "video":
+        if extra.get("seconds") and not is_old:
+            facts.insert(0, transcripts.clock(extra["seconds"]))
+        if item.published:
+            facts.insert(0, f"{item.published:%Y-%m-%d}")
+        if item.license:
+            facts.append(f"license: {item.license}")
     else:
         facts.append(f"license: {item.license or 'none found'}")
 
@@ -315,7 +438,7 @@ def _describe(number: int, item: SourceItem) -> str:
         lines += [f"Also found at: {link}" for link in extra.get("pages", [])[1:]]
     if extra.get("final_url"):
         lines.append(f"Moved to: {extra['final_url']}")
-    if item.kind in ("paper", "page") and item.authors:
+    if item.kind in ("paper", "page", "video") and item.authors:
         more = f", and {len(item.authors) - 3} more" if len(item.authors) > 3 else ""
         lines.append(", ".join(item.authors[:3]) + more)
     if facts:
@@ -339,8 +462,27 @@ def _describe(number: int, item: SourceItem) -> str:
         lines.append("Note: GitHub cut the file list short, so some files are missing.")
     if item.kind == "page":
         lines.append(_read_note(item))
+    if is_old:
+        lines.append("Note: these details are over 30 days old. Run relearn videos to refresh them.")
+    if item.kind == "video":
+        lines.append(_transcript_note(item))
     first, *rest = (_clean(line) for line in lines)
     return "\n".join([first, *(f"   {line}" for line in rest)])
+
+
+def _transcript_note(item: SourceItem) -> str:
+    progress = item.extra.get("transcript")
+    if not progress:
+        if item.extra.get("unavailable"):
+            return "Note: this video is no longer on YouTube."
+        return "Transcript: none yet."
+    if progress["done"] and not item.text:
+        return "Transcript: nobody speaks in this video."
+    part = "" if progress["done"] else f" Only up to {transcripts.clock(progress['next'])} so far."
+    return (
+        f"Transcript: {len(item.text):,} characters, written by {progress['model']}, "
+        f"so it may contain mistakes.{part}"
+    )
 
 
 def _read_note(item: SourceItem) -> str:

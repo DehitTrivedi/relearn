@@ -13,10 +13,11 @@ This is the first version. It can:
 - Pull arXiv, OpenReview, YouTube, MIT OCW and Coursera links out of the README.
 - Search arXiv, Semantic Scholar and OpenAlex for papers. It also picks the papers that at least two of your saved repos link to. A paper found in several places is saved once. Only details and abstracts are saved, not PDFs.
 - Search the web with Exa, and read the pages it finds with Firecrawl. The original link is always kept.
+- Search YouTube, and make a transcript of the videos you choose.
 - Show what is saved for a topic.
 - Ask a model a question through OpenRouter, within a monthly spending limit.
 
-What it finds is saved in a local file, `data/relearn.db`. Google Drive, videos, courses and concepts are not built yet. See [PLAN.md](PLAN.md).
+What it finds is saved in a local file, `data/relearn.db`. Google Drive, courses and concepts are not built yet. See [PLAN.md](PLAN.md).
 
 ## Setup
 
@@ -44,6 +45,11 @@ For web pages, both services need a key and have a free monthly allowance, check
 - `FIRECRAWL_API_KEY`: [get one here](https://www.firecrawl.dev/app/api-keys). 1,000 credits a month are free.
 
 Relearn has no spending limit of its own for these two. Turn off auto top-up in both accounts, so they stop when the credit runs out.
+
+For YouTube, both keys are free:
+
+- `YOUTUBE_API_KEY`: make a key in the [Google Cloud console](https://console.cloud.google.com/apis/credentials), and turn on YouTube Data API v3 for its project.
+- `GEMINI_API_KEY`: [get one here](https://aistudio.google.com/apikey). It is only used for transcripts. Make it in a project with billing off, so that it cannot be charged.
 
 To ask models, put an [OpenRouter key](https://openrouter.ai/settings/keys) in `.env` as `OPENROUTER_API_KEY`. This one costs money.
 
@@ -73,6 +79,19 @@ relearn read "graph neural networks" --limit 5
 `read` sends saved pages that have no text yet to Firecrawl, and saves the text as Markdown. Each page uses 1 credit, or 2 if it turns out to be a PDF. Pages are only read once. Links that end in `.pdf` are skipped, and other PDFs are cut to their first page.
 
 `--limit` is from 1 to 10 for both. If a page is gone or cannot be read, its link is still kept. A page that fails is tried on up to 3 runs.
+
+## Find videos and make transcripts
+
+```sh
+relearn videos "graph neural networks" --limit 9
+relearn transcript "https://www.youtube.com/watch?v=..."
+```
+
+`videos` saves each video's link, title, channel, date, length, views and description. `--limit` is from 1 to 50. YouTube allows 100 searches a day.
+
+`transcript` asks Gemini to write down what is said in one saved video. Copy the link from `relearn show`. A model writes it, so it can contain mistakes, and the times in it are approximate. Text that only appears on screen is missed. Long videos are done in parts of about 30 minutes, up to 3 hours. If a part fails, run the same command again to carry on. The free tier allows 8 hours of video a day, and Google can use what is sent on it to improve its products.
+
+YouTube does not allow keeping a video's details for over 30 days without refreshing them. Each `videos` run refreshes the older ones, and `show` hides any that are too old. The link and the transcript always stay.
 
 ## Ask a model
 
