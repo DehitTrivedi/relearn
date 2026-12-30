@@ -44,7 +44,7 @@ Firecrawl has no plain text format, so its Markdown is saved as it is. Only the 
 
 ## Saving
 
-- The search leaves out GitHub, arXiv and YouTube, which have their own sources.
+- The search leaves out GitHub, YouTube and the paper sites (arXiv, DOI links, Semantic Scholar and OpenAlex), which have their own sources.
 - Searching again updates a saved page's details, but never removes its text, links or reading result.
 - A web result never replaces a saved item of another kind, such as a repo or paper. That item is only added to the topic.
 
@@ -53,7 +53,7 @@ Firecrawl has no plain text format, so its Markdown is saved as it is. Only the 
 - `web` needs `EXA_API_KEY` and `read` needs `FIRECRAWL_API_KEY`. A missing or refused key is named.
 - If a rate limit is reached or credit runs out, stop, say so, and keep what is saved. Never try again automatically.
 - If one page fails, say so and carry on.
-- Firecrawl reports success even when the page itself failed, so the page's own status is checked. A page that is gone is marked and not read again. A page that failed for another reason can be tried on the next run.
+- Firecrawl reports success even when the page itself failed, so the page's own status is checked. A page that is gone is marked and not read again. A page with no text is also not read again. A page that failed for another reason is tried again on later runs, after the pages not tried yet, and at most 3 times in all.
 - Links that end in `.pdf` are skipped. If another link turns out to be a PDF, only its first page is read.
 - Keys go only in a header. They never appear in messages, saved items or Git.
 
