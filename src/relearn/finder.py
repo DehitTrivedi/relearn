@@ -51,6 +51,11 @@ reference beside it. List it only if the text also explains how it works.
 even if it says in a sentence what they are. Ask if a person would come to this text to learn that idea.
 - Leave out facts about one method, such as its speed, its results or what data it was tried on. \
 They belong in the meaning of that method. Leave out how to install or run something.
+- Leave out examples of where an idea is used or what it can be applied to. Leave out small \
+design choices, and single methods that get only a sentence or two. They belong in the meaning of \
+the bigger idea.
+- Be strict. For each concept, ask if a learner would still want to be quizzed on it a month later. \
+If you are not sure, leave it out.
 - If a person could know one idea without the other, they are two concepts, even if the text \
 explains them together. Do not split one idea into several, and do not put a whole field into one.
 - List each concept once. If the text explains none, give an empty list.

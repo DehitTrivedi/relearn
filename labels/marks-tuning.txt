@@ -95,3 +95,93 @@ GCN as subgraph function approximator:
 
 Node and edge attributes:
   mark: label: Node; label: Edge
+
+Graph attributes: Information, as scalars or embeddings, can be stored on each node, each edge or the graph as a whole.
+  mark: keep
+
+Images as graphs: An image can be viewed as a regular graph where each pixel is a node connected to adjacent pixels and stores its RGB value.
+  mark: drop
+
+Text as graphs: Text can be viewed as a simple directed graph where each character, word or token is a node linked to the one that follows it.
+  mark: drop
+
+Molecules as graphs: A molecule can be described as a graph whose nodes are atoms and whose edges are covalent bonds.
+  mark: drop
+
+Social networks as graphs: Groups of people can be modelled as graphs, with individuals as nodes and their relationships as edges.
+  mark: drop
+
+Citation networks as graphs: Citations between papers form a graph where each paper is a node and each citation is a directed edge.
+  mark: drop
+
+Node feature matrix: A matrix that holds the features of every node, with each node assigned an index.
+  mark: keep
+
+Graph-in, graph-out architecture: GNNs take a graph as input and progressively transform its embeddings without changing its connectivity.
+  mark: keep
+
+Message passing between nodes and edges: Node and edge information can be shared within a GNN layer. Since their embeddings may differ in size, one can learn a linear mapping between the two spaces or concatenate them before the update function.
+  mark: keep
+
+Update order of graph attributes: Which graph attributes are updated, and in what order, is a design choice. Nodes can be updated before edges or the reverse, or both can be combined in a weave fashion.
+  mark: drop
+
+Conditioning on multiple information sources: A new embedding can draw on neighboring nodes, connected edges and global information. These can be concatenated, mapped to one space and added, or combined by feature-wise modulation.
+  mark: drop
+
+Relational inductive bias: The bias wanted for graphs: the model preserves explicit relationships between entities and respects graph symmetries.
+  mark: label: Inductive bias
+
+Mean aggregation: Pooling by averaging, which gives a normalized view of a neighborhood and helps when node degrees vary widely.
+  mark: keep
+
+Max aggregation: Pooling by taking the maximum, which highlights single salient features in a neighborhood.
+  mark: keep
+
+Sum aggregation: Pooling by adding, which shows the local distribution of features but, being unnormalized, can also highlight outliers. It is commonly used.
+  mark: keep
+
+Principal Neighbourhood Aggregation: An approach that concatenates several aggregation operations and adds a scaling function that depends on the entity's degree of connectivity.
+  mark: drop
+
+Message passing as matrix multiplication: Multiplying the adjacency matrix by the node feature matrix gathers each node's neighbor features with summation aggregation.
+  mark: repeats: Adjacency matrix multiplication as message passing
+
+Adjacency matrix powers as walks: Entry ij of the k-th power of the adjacency matrix counts the walks of length k from node i to node j.
+  mark: repeats: Walks in adjacency matrix powers
+
+Graph attribution: Explaining a graph model by giving ranked importance values to the parts of a graph that matter for a task.
+  mark: repeats: Graph explanations and attributions
+
+GNNExplainer: An explanation method that treats explanation as extracting the subgraph most relevant to a task.
+  mark: drop
+
+Graph generative model: A model that creates new graphs by sampling from a learned distribution or by completing a starting graph. A key difficulty is modelling the topology.
+  mark: repeats: Graph generative modelling
+
+Adjacency matrix autoencoder generation: Generating graphs by modelling the adjacency matrix with an autoencoder, treating each edge's presence as binary classification.
+  mark: drop
+
+Sequential graph generation: Building a graph step by step by adding or removing nodes and edges, using an auto-regressive model or reinforcement learning with a policy gradient.
+  mark: drop
+
+Expressiveness limit of message passing: Standard message-passing GNNs are at most as expressive as the Weisfeiler-Leman test, so some different graph structures cannot be told apart.
+  mark: repeats: Weisfeiler-Leman expressiveness limit
+
+GraphSAINT: A training method that samples subgraphs randomly and builds unbiased estimators of the full graph loss.
+  mark: keep
+
+Image as a graph: An image is split into patches that become nodes, and each is connected to its nearest neighbours by spatial or feature similarity.
+  mark: drop
+
+Edge index: A matrix of shape [2, num_edges] that describes how the nodes of a graph are connected.
+  mark: label: Adjacency list
+
+Node embedding: A node's representation, which after message passing reflects both its own features and the context of the nodes around it.
+  mark: keep
+
+Message: What a neighbor sends to a node: essentially the neighbor's features or embedding passed through a learned transformation.
+  mark: keep
+
+Order invariance of aggregation: Neighbors form a set with no natural order, so they must be combined in a way that gives the same result however they are shuffled, as an average does.
+  mark: label: Permutation invariance

@@ -37,6 +37,7 @@ MODELS = {
         "anthropic/claude-haiku-5.5", Price(0.1, 0.5), long_price=Price(0.5, 2.5), long_from=100_000
     ),
     "sonnet": Model("anthropic/claude-sonnet-5.6", Price(2, 10)),
+    "deepseek": Model("deepseek/deepseek-v4-pro-0813", Price(1.32, 3.96)),
 }
 DEFAULT_MODEL = "haiku"
 MAX_OUTPUT_TOKENS = 4000  # Thinking counts towards this too.
