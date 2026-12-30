@@ -42,6 +42,10 @@ DEFAULT_MODEL = "haiku"
 MAX_OUTPUT_TOKENS = 4000  # Thinking counts towards this too.
 REASONING_EFFORT = "low"
 
+# Writes transcripts of YouTube videos. It is called at Google directly, on the free tier,
+# so it is not in MODELS and does not count towards the monthly limit.
+TRANSCRIPT_MODEL = "gemini-helium"
+
 
 def load_env(path: Path = Path(".env")) -> None:
     """Read KEY=VALUE lines from a file. Values already set in the environment win."""
@@ -76,6 +80,14 @@ def exa_key() -> str | None:
 
 def firecrawl_key() -> str | None:
     return os.environ.get("FIRECRAWL_API_KEY", "").strip() or None
+
+
+def youtube_key() -> str | None:
+    return os.environ.get("YOUTUBE_API_KEY", "").strip() or None
+
+
+def gemini_key() -> str | None:
+    return os.environ.get("GEMINI_API_KEY", "").strip() or None
 
 
 def openrouter_key() -> str | None:
