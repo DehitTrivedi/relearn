@@ -131,3 +131,19 @@ NOTE = "\n\n- **Graphs and Hypergraphs**\n\n  C. Berge.\n\n  Elsevier. 1976.\n\n
 )
 def test_footnote_inside_a_sentence_is_taken_out(text, expected):
     assert prepare(text, False).text == expected
+
+
+@pytest.mark.parametrize(
+    ("source", "passage"),
+    [
+        ("To feed the baker’s “old” starter, add flour.", "feed the baker's \"old\" starter, add flour."),
+        ("To feed the baker's \"old\" starter, add flour.", "feed the baker’s “old” starter, add flour."),
+    ],
+)
+def test_style_of_quote_marks_may_differ(source, passage):
+    found = prepare(source, False).find(passage)
+    assert found and found.text == source.removeprefix("To ")
+
+
+def test_missing_quote_mark_is_not_a_match():
+    assert prepare("Feed the bakers old starter every day.", False).find("Feed the baker's old starter every day.") is None

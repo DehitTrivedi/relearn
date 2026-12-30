@@ -45,6 +45,8 @@ concept, not only the bigger idea that they are parts of.
 - Leave out what the text only mentions: side topics that it names but does not teach, and names \
 of people, papers, products, datasets or files. If the whole text is about one product or tool, \
 do list that one.
+- A name in a list of methods, features or links is only mentioned, even with a short note or a \
+reference beside it. List it only if the text also explains how it works.
 - Leave out facts about one method, such as its speed, its results or what data it was tried on. \
 They belong in the meaning of that method. Leave out how to install or run something.
 - If a person could know one idea without the other, they are two concepts, even if the text \

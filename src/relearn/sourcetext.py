@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from relearn.transcripts import STAMP
 
 PIECE = 20_000
+QUOTE_MARKS = ("'\u2018\u2019", '"\u201c\u201d')
 MIN_WORDS = 5  # A shorter passage is too short to support anything.
 
 _WORDS = r"((?:\\.|[^\[\]\\])*)"
@@ -62,11 +63,16 @@ class Prepared:
         return [part for part in (*parts, rest) if part]
 
     def find(self, passage: str) -> Passage | None:
-        """Find a passage word for word. Only spacing may differ. Gives the source's own copy."""
+        """Find a passage word for word. Gives the source's own copy.
+
+        Only spacing and the style of quote marks may differ.
+        """
         words = passage.split()
         if sum(any(c.isalnum() for c in word) for word in words) < MIN_WORDS:
             return None
         pattern = r"\s+".join(map(re.escape, words))
+        for marks in QUOTE_MARKS:
+            pattern = re.sub(f"[{marks}]", f"[{marks}]", pattern)
         # Part of a word is not a match.
         before = r"(?<!\w)" if re.match(r"\w", words[0]) else ""
         after = r"(?!\w)" if re.search(r"\w\Z", words[-1]) else ""
