@@ -73,9 +73,13 @@ class ConceptList:
         self.concepts: dict[int, Concept] = {}
         self.links: set[tuple[str, int, int]] = set()
         """The kind of link, the concept it is from and the one it is to."""
+        self.next_id = 1  # Numbers are never used again.
+        self.version = 0
+        """Which saved list this came from, so two runs cannot overwrite each other."""
 
     def add(self, found: Found, reasons: list[str] | None = None) -> Concept:
-        number = max(self.concepts, default=0) + 1
+        number = self.next_id
+        self.next_id += 1
         concept = Concept(number, found.name, found.meaning, reasons=list(reasons or []))
         self.concepts[number] = concept
         self._take_in(concept, found)
@@ -88,6 +92,19 @@ class ConceptList:
         if concept.is_heard_only and not found.support.is_transcript:
             concept.meaning = found.meaning
         self._take_in(concept, found)
+
+    def start_again(self, item_id: str) -> None:
+        """Forget the passages from a source, because its text has changed.
+
+        A concept left with none stays until `drop_unsupported`, so it can be found again.
+        """
+        for concept in self.concepts.values():
+            concept.supports = [s for s in concept.supports if s.item_id != item_id]
+
+    def drop_unsupported(self) -> None:
+        """Remove concepts that no source supports, and the links to them."""
+        self.concepts = {number: c for number, c in self.concepts.items() if c.supports}
+        self.links = {link for link in self.links if {link[1], link[2]} <= self.concepts.keys()}
 
     def _take_in(self, concept: Concept, found: Found) -> None:
         known = set(map(name_key, concept.names))
