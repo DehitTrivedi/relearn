@@ -30,7 +30,7 @@ Picked: B. Move to C only if the tuning sources show missed matches.
 
 **3. Check the answer (code).** Drop a concept if:
 
-- its passage is not in the prepared text, word for word. Only differences in spacing are allowed.
+- its passage is not in the prepared text, word for word. Only differences in spacing and in the style of quote marks are allowed.
 - its passage is under 5 words, which is too short to support anything.
 - its name or meaning has a link in it.
 
