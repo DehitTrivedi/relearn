@@ -13,8 +13,9 @@ This is the first version. It can:
 - Pull arXiv, OpenReview, YouTube, MIT OCW and Coursera links out of the README.
 - Search arXiv, Semantic Scholar and OpenAlex for papers. It also picks the papers that at least two of your saved repos link to. A paper found in several places is saved once. Only details and abstracts are saved, not PDFs.
 - Show what is saved for a topic.
+- Ask a model a question through OpenRouter, within a monthly spending limit.
 
-Everything is saved in a local file, `data/relearn.db`. Google Drive, web pages, videos, courses and concepts are not built yet. See [PLAN.md](PLAN.md).
+What it finds is saved in a local file, `data/relearn.db`. Google Drive, web pages, videos, courses and concepts are not built yet. See [PLAN.md](PLAN.md).
 
 ## Setup
 
@@ -36,6 +37,8 @@ For papers, arXiv needs no key. The other two keys are free:
 - `OPENALEX_API_KEY`: [get one here](https://openalex.org/settings/api). OpenAlex is skipped without it.
 - `SEMANTIC_SCHOLAR_API_KEY`: [ask for one here](https://www.semanticscholar.org/product/api#api-key-form). Without it, Semantic Scholar often refuses requests.
 
+To ask models, put an [OpenRouter key](https://openrouter.ai/settings/keys) in `.env` as `OPENROUTER_API_KEY`. This one costs money.
+
 ## Try it
 
 Run these from the repo folder:
@@ -49,6 +52,21 @@ relearn show "graph neural networks"
 `--limit` is the number of repos or papers to save, from 1 to 100. Running the same search again updates the saved copies and does not add repeats.
 
 If GitHub's rate limit is reached, Relearn keeps what it has saved so far and says when to try again. If one paper source fails, Relearn says so and still saves papers from the others.
+
+## Ask a model
+
+```sh
+relearn ask "What is a graph neural network?"
+relearn ask "What is a graph neural network?" --model sonnet
+```
+
+Your question is sent to OpenRouter and the company that runs the model. Relearn only uses companies that OpenRouter lists as not collecting data.
+
+Relearn shows the cost and the month's total. Asking the same thing again shows the saved answer for free. Add `--fresh` to pay for a new one.
+
+The limit is $10 a month, in UTC time. Before each request, Relearn works out the most it could cost, and does not send it if that could pass the limit. The spending record is in `data/models.db` in the Relearn folder, wherever you run it from. If you delete that file, Relearn forgets what it has spent. A second copy of the repo keeps its own record, so set a limit on the OpenRouter key too.
+
+To change the limit or add a model, edit `MONTHLY_LIMIT_USD` or `MODELS` in `src/relearn/config.py`.
 
 ## Run the tests
 

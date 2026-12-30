@@ -1,9 +1,46 @@
 """Settings from the environment and a local .env file."""
 
 import os
+from dataclasses import dataclass
 from pathlib import Path
 
 DEFAULT_DB = Path("data/relearn.db")
+# Always in the Relearn folder. If this followed the current folder, each folder
+# would get a spending limit of its own.
+DEFAULT_MODEL_DB = Path(__file__).resolve().parents[2] / "data" / "models.db"
+
+# Relearn refuses any request that could take the month's cost over this.
+MONTHLY_LIMIT_USD = 10
+
+
+@dataclass(frozen=True)
+class Price:
+    """Dollars per million tokens."""
+
+    prompt: float
+    completion: float
+
+
+@dataclass(frozen=True)
+class Model:
+    id: str
+    price: Price
+    long_price: Price | None = None
+    """The price of the whole request once it has `long_from` input tokens."""
+    long_from: int | None = None
+
+
+# To add a model, copy its ID and prices from https://openrouter.ai/models.
+# Prices checked 2026-12-30. OpenRouter is told not to charge more than these.
+MODELS = {
+    "haiku": Model(
+        "anthropic/claude-haiku-5.5", Price(0.1, 0.5), long_price=Price(0.5, 2.5), long_from=100_000
+    ),
+    "sonnet": Model("anthropic/claude-sonnet-5.6", Price(2, 10)),
+}
+DEFAULT_MODEL = "haiku"
+MAX_OUTPUT_TOKENS = 4000  # Thinking counts towards this too.
+REASONING_EFFORT = "low"
 
 
 def load_env(path: Path = Path(".env")) -> None:
@@ -31,3 +68,7 @@ def semantic_scholar_key() -> str | None:
 
 def openalex_key() -> str | None:
     return os.environ.get("OPENALEX_API_KEY", "").strip() or None
+
+
+def openrouter_key() -> str | None:
+    return os.environ.get("OPENROUTER_API_KEY", "").strip() or None
