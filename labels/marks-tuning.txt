@@ -47,3 +47,51 @@ Homophily and heterophily: matched by name, corrected by hand
 
 Message passing: matched by name, corrected by hand
   mark: label: Message passing; label: Message passing neural network; label: Message Passing Neural Networks
+
+Directed and undirected edges: A directed edge has a source and a destination so information flows one way, while an undirected edge lets information flow both ways.
+  mark: label: Directed edge; label: Undirected edge
+
+Multilayer perceptron: A neural network that transforms an input vector into a new learned vector through stacked layers.
+  mark: drop
+
+Feature-wise modulation: A layer that conditions one embedding on other embeddings by scaling and shifting its features based on them.
+  mark: drop
+
+Graph sampling for batching: Training GNNs on mini-batches requires creating subgraphs that preserve essential properties of the larger graph, since graphs have variable numbers of nodes and edges. How to sample depends on context.
+  mark: label: Graph sampling
+
+Walks in adjacency matrix powers: The entry at row i and column j of A^k counts the walks of length k from node i to node j, so repeated matrix multiplication traverses the graph.
+  mark: keep
+
+Mini-batch training: Updating network parameters with gradients computed on randomized subsets of training data of constant size. It is hard to apply to graphs because their neighborhood sizes vary.
+  mark: drop
+
+Weisfeiler-Leman expressiveness limit: Standard message passing GNNs are at most as expressive as the Weisfeiler Leman isomorphism test, so some non-isomorphic graphs cannot be told apart by them.
+  mark: keep
+
+Graph Laplacian: The normalized Laplacian is a matrix built from the adjacency and degree matrices of a graph; for undirected graphs it is symmetric, which allows eigen-analysis of the graph.
+  mark: repeats: Normalized Laplacian matrix
+
+Laplacian embeddings: Laplacian embeddings are node features derived from the eigenvectors of the normalized Laplacian matrix.
+  mark: repeats: Normalized Laplacian matrix
+
+Graph-structured semi-supervised learning: Learning to classify nodes of a graph when only a few nodes have labels, using both node features and the graph's structure.
+  mark: drop
+
+Spectral graph convolution: A graph convolution defined in the spectral domain of the graph, which the GCN architecture is motivated from by a localized first-order approximation.
+  mark: drop
+
+Edge Convolution: A message passing layer that computes each node's new features by applying an MLP to the node's own features and differences from its neighbours, aggregated with max.
+  mark: keep
+
+Scalable GNN training via neighborhood sampling: Training GNNs on large graphs by sampling neighborhoods for mini-batches, so the whole graph need not fit in GPU memory.
+  mark: label: Scalable GNNs
+
+Cluster-GCN: A scalable GNN training approach that partitions a large graph into clusters and trains on subgraphs of those clusters.
+  mark: keep
+
+GCN as subgraph function approximator:
+  mark: keep
+
+Node and edge attributes:
+  mark: label: Node; label: Edge

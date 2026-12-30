@@ -47,6 +47,8 @@ of people, papers, products, datasets or files. If the whole text is about one p
 do list that one.
 - A name in a list of methods, features or links is only mentioned, even with a short note or a \
 reference beside it. List it only if the text also explains how it works.
+- Leave out background ideas that the text only uses to explain or to motivate its own subject, \
+even if it says in a sentence what they are. Ask if a person would come to this text to learn that idea.
 - Leave out facts about one method, such as its speed, its results or what data it was tried on. \
 They belong in the meaning of that method. Leave out how to install or run something.
 - If a person could know one idea without the other, they are two concepts, even if the text \
