@@ -44,6 +44,7 @@ class SourceItem(BaseModel):
     summary: str = ""
     text: str = ""
     authors: list[str] = Field(default_factory=list)
+    ids: list[str] = Field(default_factory=list)
     published: datetime | None = None
     license: str | None = None
     metrics: dict[str, int | float] = Field(default_factory=dict)

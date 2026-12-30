@@ -11,9 +11,10 @@ This is the first version. It can:
 - Search GitHub for repos about a topic. It mixes the most starred repos, repos created in the last year, and "awesome" lists.
 - Save each repo's README, stars, forks, last push, license, and the paths of its notebooks and docs.
 - Pull arXiv, OpenReview, YouTube, MIT OCW and Coursera links out of the README.
+- Search arXiv, Semantic Scholar and OpenAlex for papers. It also picks the papers that at least two of your saved repos link to. A paper found in several places is saved once. Only details and abstracts are saved, not PDFs.
 - Show what is saved for a topic.
 
-Everything is saved in a local file, `data/relearn.db`. Google Drive, other sources and concepts are not built yet. See [PLAN.md](PLAN.md).
+Everything is saved in a local file, `data/relearn.db`. Google Drive, web pages, videos, courses and concepts are not built yet. See [PLAN.md](PLAN.md).
 
 ## Setup
 
@@ -30,18 +31,24 @@ cp .env.example .env
 
 You can use Relearn without any keys. GitHub allows 60 requests an hour without a token and 5,000 with one, and each repo takes two requests. To raise the limit, make a GitHub token with read access to public repos only, and put it in `.env` as `GITHUB_TOKEN`.
 
+For papers, arXiv needs no key. The other two keys are free:
+
+- `OPENALEX_API_KEY`: [get one here](https://openalex.org/settings/api). OpenAlex is skipped without it.
+- `SEMANTIC_SCHOLAR_API_KEY`: [ask for one here](https://www.semanticscholar.org/product/api#api-key-form). Without it, Semantic Scholar often refuses requests.
+
 ## Try it
 
 Run these from the repo folder:
 
 ```sh
 relearn github "graph neural networks" --limit 9
+relearn papers "graph neural networks" --limit 9
 relearn show "graph neural networks"
 ```
 
-`--limit` is the number of repos to save, from 1 to 100. Running the same search again updates the saved copies and does not add repeats.
+`--limit` is the number of repos or papers to save, from 1 to 100. Running the same search again updates the saved copies and does not add repeats.
 
-If GitHub's rate limit is reached, Relearn keeps what it has saved so far and says when to try again.
+If GitHub's rate limit is reached, Relearn keeps what it has saved so far and says when to try again. If one paper source fails, Relearn says so and still saves papers from the others.
 
 ## Run the tests
 
@@ -49,7 +56,7 @@ If GitHub's rate limit is reached, Relearn keeps what it has saved so far and sa
 pytest
 ```
 
-The tests use a fake GitHub and never touch the network.
+The tests use fake sources and never touch the network.
 
 ## More
 

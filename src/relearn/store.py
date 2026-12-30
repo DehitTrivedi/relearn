@@ -1,9 +1,12 @@
 """Local SQLite index of what has been found."""
 
 import sqlite3
+from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 
 from relearn.models import SourceItem
+from relearn.papers import arxiv_key, combine, same_first_author, title_key
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS items (
@@ -21,7 +24,20 @@ CREATE TABLE IF NOT EXISTS topic_items (
     item_id TEXT NOT NULL REFERENCES items(id),
     UNIQUE (topic, item_id)
 );
+CREATE TABLE IF NOT EXISTS paper_keys (
+    key TEXT NOT NULL,
+    item_id TEXT NOT NULL REFERENCES items(id),
+    PRIMARY KEY (key, item_id)
+);
 """
+
+
+@dataclass(frozen=True)
+class SavedPaper:
+    id: str
+    is_new: bool
+    replaced: tuple[str, ...] = ()
+    """IDs of saved copies that turned out to be this paper."""
 
 
 def clean_topic(topic: str) -> str:
@@ -57,31 +73,107 @@ class Store:
                 self._db.execute("SELECT 1 FROM items WHERE id = ?", (item.id,)).fetchone()
                 is None
             )
-            self._db.execute(
-                """
-                INSERT INTO items (id, source, kind, title, url, fetched_at, data)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (id) DO UPDATE SET
-                    source = excluded.source, kind = excluded.kind,
-                    title = excluded.title, url = excluded.url,
-                    fetched_at = excluded.fetched_at, data = excluded.data
-                """,
-                (
-                    item.id,
-                    item.source,
-                    item.kind,
-                    item.title,
-                    item.url,
-                    item.fetched_at.isoformat(),
-                    item.model_dump_json(),
-                ),
-            )
-            self._db.execute(
-                "INSERT INTO topic_items (topic, item_id) VALUES (?, ?) "
-                "ON CONFLICT (topic, item_id) DO NOTHING",
-                (clean_topic(topic), item.id),
-            )
+            self._write(item, topic)
         return is_new
+
+    def save_paper(self, item: SourceItem, topic: str) -> SavedPaper:
+        """Save a paper under a topic, joining it with any saved copy of the same paper.
+
+        The copy that was saved first keeps its ID and URL.
+        """
+        with self._db:
+            copies = self._copies(item)
+            kept = copies[0] if copies else item
+            for other in copies[1:]:
+                kept = combine(kept, other)
+            if copies:
+                kept = combine(kept, item)
+            self._write(kept, topic)
+
+            titles = (title_key(p.title, p.authors) for p in (*copies, item, kept))
+            self._db.executemany(
+                "INSERT OR IGNORE INTO paper_keys (key, item_id) VALUES (?, ?)",
+                [(key, kept.id) for key in (*kept.ids, *titles) if key],
+            )
+            replaced = tuple(p.id for p in copies[1:])
+            for old in replaced:
+                self._replace(old, kept.id)
+        return SavedPaper(kept.id, not copies, replaced)
+
+    def _copies(self, item: SourceItem) -> list[SourceItem]:
+        """Saved copies of this paper, the one saved first at the front."""
+        found = self._by_keys(item.ids, item.id)
+        if not found:
+            key = title_key(item.title, item.authors)
+            found = [
+                saved
+                for saved in self._by_keys([key] if key else [])
+                if same_first_author(saved.authors, item.authors)
+            ]
+            if not _arxiv_ids(item) and len(set().union(*map(_arxiv_ids, found))) > 1:
+                return []  # The title fits several papers, and nothing says which one.
+        # Different arXiv IDs always mean different papers.
+        arxiv = _arxiv_ids(item)
+        copies = []
+        for saved in sorted(found, key=lambda p: p.id != item.id):
+            ids = _arxiv_ids(saved)
+            if saved.id == item.id or not arxiv or not ids or arxiv & ids:
+                copies.append(saved)
+                arxiv |= ids
+        return [p for p in found if p in copies]
+
+    def _by_keys(self, keys: list[str], item_id: str = "") -> list[SourceItem]:
+        marks = ", ".join("?" * len(keys))
+        rows = self._db.execute(
+            "SELECT data FROM items WHERE id = ? OR id IN "
+            f"(SELECT item_id FROM paper_keys WHERE key IN ({marks})) ORDER BY rowid",
+            (item_id, *keys),
+        )
+        return [SourceItem.model_validate_json(data) for (data,) in rows]
+
+    def _replace(self, old: str, new: str) -> None:
+        for table in ("topic_items", "paper_keys"):
+            # Rows that the new ID already has are left behind, then removed.
+            self._db.execute(f"UPDATE OR IGNORE {table} SET item_id = ? WHERE item_id = ?", (new, old))
+            self._db.execute(f"DELETE FROM {table} WHERE item_id = ?", (old,))
+        self._db.execute("DELETE FROM items WHERE id = ?", (old,))
+
+    def _write(self, item: SourceItem, topic: str) -> None:
+        self._db.execute(
+            """
+            INSERT INTO items (id, source, kind, title, url, fetched_at, data)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (id) DO UPDATE SET
+                source = excluded.source, kind = excluded.kind,
+                title = excluded.title, url = excluded.url,
+                fetched_at = excluded.fetched_at, data = excluded.data
+            """,
+            (
+                item.id,
+                item.source,
+                item.kind,
+                item.title,
+                item.url,
+                item.fetched_at.isoformat(),
+                item.model_dump_json(),
+            ),
+        )
+        self._db.execute(
+            "INSERT INTO topic_items (topic, item_id) VALUES (?, ?) "
+            "ON CONFLICT (topic, item_id) DO NOTHING",
+            (clean_topic(topic), item.id),
+        )
+
+    def most_linked(self, topic: str, limit: int) -> list[str]:
+        """arXiv IDs that at least two saved repos for a topic link to, most linked first."""
+        counts: Counter[str] = Counter()
+        for item in self.items(topic):
+            if item.kind == "repo":
+                keys = (arxiv_key(link.url) for link in item.links if link.kind == "arxiv")
+                counts.update(list(dict.fromkeys(key for key in keys if key)))
+        # most_common keeps ties in the order they were first seen.
+        ranked = [key.removeprefix("arxiv:") for key, count in counts.most_common() if count > 1]
+        return ranked[:limit]
 
     def items(self, topic: str) -> list[SourceItem]:
         """Items for a topic, in the order they were first found."""
@@ -94,3 +186,7 @@ class Store:
 
     def topics(self) -> list[str]:
         return [t for (t,) in self._db.execute("SELECT DISTINCT topic FROM topic_items ORDER BY topic")]
+
+
+def _arxiv_ids(item: SourceItem) -> set[str]:
+    return {key for key in item.ids if key.startswith("arxiv:")}
