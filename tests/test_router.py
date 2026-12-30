@@ -218,6 +218,7 @@ SCHEMA = {"type": "object", "properties": {"a": {"type": "string"}}}
 
 
 def test_schema_asks_for_a_fixed_shape(router, models):
+    models.answer = completion("{}")
     router.ask("Hello", schema=SCHEMA)
     assert body(models)["response_format"] == {
         "type": "json_schema",
@@ -226,6 +227,7 @@ def test_schema_asks_for_a_fixed_shape(router, models):
 
 
 def test_schema_is_part_of_the_request(router, models):
+    models.answer = completion("{}")
     router.ask("Hello")
     router.ask("Hello", schema=SCHEMA)
     assert router.ask("Hello", schema=SCHEMA).was_saved
@@ -248,3 +250,12 @@ def test_quote_of_a_saved_answer_is_nothing(router, models):
     router.ask("Hello")
     assert router.quote("Hello") == 0
     assert router.quote("Hello", fresh=True) > 0
+
+
+def test_answer_that_is_not_json_is_not_saved(router, models):
+    models.answer = completion("Sorry, no.")
+    with pytest.raises(ModelError, match="fixed shape"):
+        router.ask("Hello", schema=SCHEMA)
+    models.answer = completion('{"a": "b"}')
+    assert not router.ask("Hello", schema=SCHEMA).was_saved
+    assert router.ask("Hello", schema=SCHEMA).was_saved
