@@ -23,3 +23,11 @@ def load_env(path: Path = Path(".env")) -> None:
 
 def github_token() -> str | None:
     return os.environ.get("GITHUB_TOKEN", "").strip() or None
+
+
+def semantic_scholar_key() -> str | None:
+    return os.environ.get("SEMANTIC_SCHOLAR_API_KEY", "").strip() or None
+
+
+def openalex_key() -> str | None:
+    return os.environ.get("OPENALEX_API_KEY", "").strip() or None

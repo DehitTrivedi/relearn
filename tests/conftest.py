@@ -17,8 +17,9 @@ def isolated(monkeypatch, tmp_path):
     monkeypatch.setattr(socket.socket, "connect", blocked)
     monkeypatch.setattr(socket, "getaddrinfo", blocked)
     # Set then delete, so a value loaded from .env in a test is also undone.
-    monkeypatch.setenv("GITHUB_TOKEN", "")
-    monkeypatch.delenv("GITHUB_TOKEN")
+    for name in ("GITHUB_TOKEN", "SEMANTIC_SCHOLAR_API_KEY", "OPENALEX_API_KEY"):
+        monkeypatch.setenv(name, "")
+        monkeypatch.delenv(name)
     monkeypatch.chdir(tmp_path)
 
 
@@ -93,3 +94,20 @@ def make_tree(*paths, truncated=False):
 @pytest.fixture
 def github():
     return FakeGitHub()
+
+
+ATOM = (
+    '<feed xmlns="http://www.w3.org/2005/Atom" xmlns:arxiv="http://arxiv.org/schemas/atom">'
+    "<title>arXiv Query</title>{}</feed>"
+)
+
+
+def arxiv_entry(number, title="A paper", more=""):
+    return (
+        f"<entry><id>http://arxiv.org/abs/{number}v2</id><title>{title}</title>"
+        f"<published>2016-09-09T19:48:41Z</published>{more}</entry>"
+    )
+
+
+def arxiv_feed(*entries):
+    return httpx.Response(200, text=ATOM.format("".join(entries)))
