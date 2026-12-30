@@ -2,7 +2,7 @@ import sqlite3
 
 import pytest
 
-from relearn.models import SourceItem
+from relearn.models import Link, SourceItem
 from relearn.store import Store
 
 
@@ -158,3 +158,35 @@ def test_title_that_fits_two_arxiv_papers_is_kept_apart(store):
         store.save_paper(arxiv(number, authors=["T. Kipf"]), "maths")
     assert store.save_paper(doi("10.1000/a", authors=["T. Kipf"]), "maths").is_new
     assert len(urls(store)) == 3
+
+
+def page(link="https://example.com/a/", **changes):
+    fields = {"source": "exa", "kind": "page", "title": "A page", "url": link}
+    return SourceItem(**fields | {"extra": {"pages": [link]}} | changes)
+
+
+def test_page_found_again_keeps_its_text(store):
+    first = page(summary="Old", authors=["Ann"])
+    assert store.save_page(first, "maths") is True
+    link = Link(kind="arxiv", url="https://arxiv.org/abs/1609.02907")
+    read = first.model_copy(
+        update={"text": "Body", "links": [link], "extra": first.extra | {"read_at": "now"}}
+    )
+    store.save(read, "maths")
+
+    again = page("https://example.com/a?utm_source=x", title="New title", summary="New")
+    assert store.save_page(again, "Physics") is False
+    [saved] = store.items("physics")
+    assert (saved.title, saved.summary, saved.authors) == ("New title", "New", ["Ann"])
+    assert (saved.text, saved.links) == ("Body", [link])
+    assert saved.extra == {
+        "pages": ["https://example.com/a/", "https://example.com/a?utm_source=x"],
+        "read_at": "now",
+    }
+
+
+def test_page_never_replaces_another_kind(store):
+    repo = SourceItem(source="github", kind="repo", title="Repo", url="https://example.com/a", text="README")
+    store.save(repo, "maths")
+    assert store.save_page(page(), "physics") is False
+    assert store.items("physics") == store.items("maths") == [repo]

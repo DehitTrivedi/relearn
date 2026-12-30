@@ -100,6 +100,23 @@ class Store:
                 self._replace(old, kept.id)
         return SavedPaper(kept.id, not copies, replaced)
 
+    def save_page(self, item: SourceItem, topic: str) -> bool:
+        """Save a web page found by a search under a topic. Return True if it is new.
+
+        What was read from the page before is kept. A saved item of another kind,
+        such as a repo, is added to the topic but not changed.
+        """
+        with self._db:
+            saved = next(iter(self._by_keys([], item.id)), None)
+            if saved is None:
+                kept = item
+            elif saved.kind != item.kind:
+                kept = saved
+            else:
+                kept = _update_page(saved, item)
+            self._write(kept, topic)
+        return saved is None
+
     def _copies(self, item: SourceItem) -> list[SourceItem]:
         """Saved copies of this paper, the one saved first at the front."""
         found = self._by_keys(item.ids, item.id)
@@ -190,3 +207,12 @@ class Store:
 
 def _arxiv_ids(item: SourceItem) -> set[str]:
     return {key for key in item.ids if key.startswith("arxiv:")}
+
+
+def _update_page(saved: SourceItem, new: SourceItem) -> SourceItem:
+    """Take the new details where there are any, and keep the rest."""
+    names = ("title", "summary", "text", "authors", "published", "links")
+    changes = {name: value for name in names if (value := getattr(new, name))}
+    links = dict.fromkeys([*saved.extra.get("pages", []), *new.extra.get("pages", [])])
+    changes["extra"] = saved.extra | new.extra | {"pages": list(links)}
+    return saved.model_copy(update=changes | {"fetched_at": new.fetched_at})
