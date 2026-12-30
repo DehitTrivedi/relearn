@@ -4,6 +4,10 @@ import os
 from pathlib import Path
 
 DEFAULT_DB = Path("data/relearn.db")
+DEFAULT_MODEL_DB = Path("data/models.db")
+
+# Relearn refuses any request that could take the month's cost over this.
+MONTHLY_LIMIT_USD = 10
 
 
 def load_env(path: Path = Path(".env")) -> None:
