@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 
 import httpx
 import pytest
+from conftest import scraped
 
 from relearn.models import SourceItem
 from relearn.sources.web import (
@@ -36,11 +37,6 @@ class Fake:
 
 def found(*results, **more):
     return httpx.Response(200, json={"results": list(results)} | more)
-
-
-def scraped(markdown="# Hello", status=200, **metadata):
-    data = {"markdown": markdown, "metadata": {"statusCode": status} | metadata}
-    return httpx.Response(200, json={"success": True, "data": data})
 
 
 def page(link=LINK, **changes):

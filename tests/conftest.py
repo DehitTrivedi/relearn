@@ -1,3 +1,4 @@
+import json
 import socket
 from datetime import UTC, datetime
 
@@ -17,7 +18,14 @@ def isolated(monkeypatch, tmp_path):
     monkeypatch.setattr(socket.socket, "connect", blocked)
     monkeypatch.setattr(socket, "getaddrinfo", blocked)
     # Set then delete, so a value loaded from .env in a test is also undone.
-    for name in ("GITHUB_TOKEN", "SEMANTIC_SCHOLAR_API_KEY", "OPENALEX_API_KEY", "OPENROUTER_API_KEY"):
+    for name in (
+        "GITHUB_TOKEN",
+        "SEMANTIC_SCHOLAR_API_KEY",
+        "OPENALEX_API_KEY",
+        "OPENROUTER_API_KEY",
+        "EXA_API_KEY",
+        "FIRECRAWL_API_KEY",
+    ):
         monkeypatch.setenv(name, "")
         monkeypatch.delenv(name)
     monkeypatch.chdir(tmp_path)
@@ -178,3 +186,45 @@ class FakeModels:
 @pytest.fixture
 def models():
     return FakeModels()
+
+
+def scraped(markdown="# Hello", status=200, **metadata):
+    """An answer in the shape that Firecrawl gives."""
+    data = {"markdown": markdown, "metadata": {"statusCode": status} | metadata}
+    return httpx.Response(200, json={"success": True, "data": data})
+
+
+class FakeWeb:
+    """Answers like Exa and Firecrawl, and records what was asked."""
+
+    def __init__(self):
+        self.found = []
+        self.search_answer = None
+        self.pages = {}
+        self.searches = []
+        self.read = []
+
+    @property
+    def transport(self):
+        return httpx.MockTransport(self.handle)
+
+    def find(self, *links):
+        self.found = [{"url": link, "title": f"Page {link[-1]}"} for link in links]
+
+    def handle(self, request):
+        body = json.loads(request.content)
+        if request.url.host == "api.exa.ai":
+            self.searches.append(body)
+            answer = {"results": self.found, "costDollars": {"total": 0.007}}
+            return self.search_answer or httpx.Response(200, json=answer)
+        if request.url.host == "api.firecrawl.dev":
+            self.read.append(body["url"])
+            return self.pages.get(body["url"]) or scraped()
+        raise AssertionError(f"unexpected request: {request.url}")
+
+
+@pytest.fixture
+def web(monkeypatch):
+    monkeypatch.setenv("EXA_API_KEY", "key")
+    monkeypatch.setenv("FIRECRAWL_API_KEY", "key")
+    return FakeWeb()

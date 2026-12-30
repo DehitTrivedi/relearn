@@ -1,6 +1,6 @@
 # Design
 
-This is the full design. Only the GitHub source, the papers source, the model router and the local index are built so far. [PLAN.md](../PLAN.md) lists the rest.
+This is the full design. Only the GitHub source, the papers source, web search, the page reader, the model router and the local index are built so far. [PLAN.md](../PLAN.md) lists the rest.
 
 ## What Relearn is
 

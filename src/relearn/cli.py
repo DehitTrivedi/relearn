@@ -4,7 +4,7 @@ import argparse
 import re
 import sys
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import httpx
@@ -15,6 +15,8 @@ from relearn.config import (
     DEFAULT_MODEL_DB,
     MODELS,
     MONTHLY_LIMIT_USD,
+    exa_key,
+    firecrawl_key,
     github_token,
     load_env,
     openalex_key,
@@ -24,10 +26,12 @@ from relearn.config import (
 from relearn.model_store import NANO, ModelStore, OverLimitError
 from relearn.models import SourceItem
 from relearn.router import ModelError, Router
-from relearn.sources import papers
+from relearn.sources import papers, web
 from relearn.sources.github import MAX_LIMIT, GitHubError, GitHubSource, RateLimitError, make_client
 from relearn.store import Store
 
+MAX_PAGES = 10  # One Exa search costs more above this, and Firecrawl's free plan reads 10 a minute.
+MAX_READ_FAILURES = 3
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]+")
 CONTROL_IN_LINES = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]+")
 LINK_NAMES = {
@@ -46,6 +50,10 @@ def main(argv: Sequence[str] | None = None, transport: httpx.BaseTransport | Non
         return _github(args.topic, args.limit, args.db, transport)
     if args.command == "papers":
         return _papers(args.topic, args.limit, args.db, transport)
+    if args.command == "web":
+        return _web(args.topic, args.limit, args.db, transport)
+    if args.command == "read":
+        return _read(args.topic, args.limit, args.db, transport)
     if args.command == "ask":
         return _ask(args.question, args.model, args.fresh, transport)
     return _show(args.topic, args.db)
@@ -58,13 +66,18 @@ def _parser() -> argparse.ArgumentParser:
 
     parser = argparse.ArgumentParser(prog="relearn", description="Collect learning material.")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name, help, things in (
-        ("github", "find and save GitHub repos", "repos"),
-        ("papers", "find and save papers", "papers"),
+    for name, help, things, default, most in (
+        ("github", "find and save GitHub repos", "repos to save", 9, MAX_LIMIT),
+        ("papers", "find and save papers", "papers to save", 9, MAX_LIMIT),
+        ("web", "find and save web pages (uses Exa credit)", "pages to save", 9, MAX_PAGES),
+        ("read", "read the saved web pages (uses Firecrawl credits)", "pages to read", 5, MAX_PAGES),
     ):
         command = commands.add_parser(name, parents=[shared], help=help)
         command.add_argument(
-            "--limit", type=_limit, default=9, help=f"{things} to save, 1 to {MAX_LIMIT} (default: 9)"
+            "--limit",
+            type=_limit(most),
+            default=default,
+            help=f"{things}, 1 to {most} (default: {default})",
         )
     commands.add_parser("show", parents=[shared], help="show what is saved for a topic")
     ask = commands.add_parser("ask", help="ask a model a question")
@@ -80,10 +93,13 @@ def _topic(value: str) -> str:
     return value
 
 
-def _limit(value: str) -> int:
-    if not value.isdecimal() or not 1 <= int(value) <= MAX_LIMIT:
-        raise argparse.ArgumentTypeError(f"must be a whole number from 1 to {MAX_LIMIT}")
-    return int(value)
+def _limit(most: int) -> Callable[[str], int]:
+    def read(value: str) -> int:
+        if not value.isdecimal() or not 1 <= int(value) <= most:
+            raise argparse.ArgumentTypeError(f"must be a whole number from 1 to {most}")
+        return int(value)
+
+    return read
 
 
 def _github(topic: str, limit: int, db: Path, transport: httpx.BaseTransport | None) -> int:
@@ -144,6 +160,88 @@ def _papers(topic: str, limit: int, db: Path, transport: httpx.BaseTransport | N
     return 1 if failures else 0
 
 
+def _web(topic: str, limit: int, db: Path, transport: httpx.BaseTransport | None) -> int:
+    key = exa_key()
+    if not key:
+        _error("Set EXA_API_KEY in .env to search the web.")
+        return 1
+    with web.make_client(transport) as client:
+        exa = web.ExaSource(client, key)
+        try:
+            items = exa.search(topic, limit)
+        except web.WebError as error:
+            _error(str(error))
+            return 1
+    saved: dict[str, bool] = {}  # Each page saved in this run, and if it is new.
+    with Store(db) as store:
+        for item in items:
+            is_new = store.save_page(item, topic)
+            if item.id not in saved:
+                saved[item.id] = is_new
+                print(f"Saved {_clean(item.title)}")
+    new = sum(saved.values())
+    cost = "Exa did not say what it cost." if exa.cost is None else f"Exa cost ${exa.cost:.4f}."
+    print(f"{new} new, {len(saved) - new} updated. {cost}")
+    return 0
+
+
+def _read(topic: str, limit: int, db: Path, transport: httpx.BaseTransport | None) -> int:
+    key = firecrawl_key()
+    if not key:
+        _error("Set FIRECRAWL_API_KEY in .env to read web pages.")
+        return 1
+    pages: list[SourceItem] = []
+    if db.is_file():
+        with Store(db) as store:
+            pages = [item for item in store.items(topic) if item.kind == "page"]
+    if not pages:
+        _error(f'No web pages saved for "{topic}". Run: relearn web "{topic}"')
+        return 1
+    # Pages that failed before go last, so they cannot keep new ones waiting.
+    unread = sorted(filter(web.can_read, pages), key=_read_failures)
+    if not unread:
+        print("Nothing left to read. No credits used.")
+        return 0
+
+    done = failures = 0
+    with web.make_client(transport) as client, Store(db) as store:
+        reader = web.FirecrawlReader(client, key)
+        for item in unread[:limit]:
+            try:
+                result = reader.read(item)
+            except web.PageError as error:
+                failures += 1
+                store.save(_failed_read(item, str(error)), topic)
+                _error(f"Could not read {web.exact_link(item)}. {error}")
+                continue
+            except web.WebError as error:
+                failures += 1
+                _error(str(error))
+                break
+            store.save(result, topic)
+            if reason := result.extra.get("unreadable"):
+                failures += 1
+                _error(f"Could not read {web.exact_link(item)}. Its link is kept, but {reason}.")
+            else:
+                done += 1
+                print(f"Read {_clean(item.title)}")
+    print(f"{done} read, {len(unread) - done} not read. About {reader.credits} Firecrawl credits used.")
+    return 1 if failures else 0
+
+
+def _read_failures(item: SourceItem) -> int:
+    return item.extra.get("read_failures", 0)
+
+
+def _failed_read(item: SourceItem, reason: str) -> SourceItem:
+    """Count a failed read, and give up on a page that keeps failing."""
+    count = _read_failures(item) + 1
+    notes: dict[str, object] = {"read_failures": count}
+    if count >= MAX_READ_FAILURES:
+        notes["unreadable"] = f"reading it failed {count} times. {reason}".rstrip(".")
+    return item.model_copy(update={"extra": item.extra | notes})
+
+
 def _ask(question: str, model: str, fresh: bool, transport: httpx.BaseTransport | None) -> int:
     key = openrouter_key()
     if not key:
@@ -198,11 +296,16 @@ def _describe(number: int, item: SourceItem) -> str:
             facts.insert(0, str(item.published.year))
         if item.license:
             facts.append(f"license: {item.license}")
+    elif item.kind == "page":
+        if item.published:
+            facts.insert(0, f"{item.published:%Y-%m-%d}")
     else:
         facts.append(f"license: {item.license or 'none found'}")
 
-    lines = [f"{number}. {item.title}", item.url]
-    if item.kind == "paper" and item.authors:
+    lines = [f"{number}. {item.title}", web.exact_link(item) if item.kind == "page" else item.url]
+    if extra.get("final_url"):
+        lines.append(f"Moved to: {extra['final_url']}")
+    if item.kind in ("paper", "page") and item.authors:
         more = f", and {len(item.authors) - 3} more" if len(item.authors) > 3 else ""
         lines.append(", ".join(item.authors[:3]) + more)
     if facts:
@@ -224,8 +327,21 @@ def _describe(number: int, item: SourceItem) -> str:
         lines.append("Note: this repo has no README.")
     if extra.get("file_list_cut_short"):
         lines.append("Note: GitHub cut the file list short, so some files are missing.")
+    if item.kind == "page":
+        lines.append(_read_note(item))
     first, *rest = (_clean(line) for line in lines)
     return "\n".join([first, *(f"   {line}" for line in rest)])
+
+
+def _read_note(item: SourceItem) -> str:
+    if item.text:
+        part = " Only the first page of this PDF." if item.extra.get("first_page_only") else ""
+        return f"Text: {len(item.text):,} characters.{part}"
+    if reason := item.extra.get("unreadable"):
+        return f"Note: not read, because {reason}."
+    if not web.can_read(item):
+        return "Note: not read, because it is a PDF."
+    return "Text: not read yet."
 
 
 def _clean(text: str) -> str:
