@@ -145,3 +145,16 @@ def test_most_linked(store):
     assert store.most_linked("maths", 10) == [x, y]
     assert store.most_linked("maths", 1) == [x]
     assert store.most_linked("nothing", 10) == []
+
+
+def test_shared_surname_is_not_the_same_author(store):
+    store.save_paper(doi("10.1000/a", authors=["Wei Zhang"]), "maths")
+    assert store.save_paper(doi("10.1000/b", authors=["Yu Zhang"]), "maths").is_new
+    assert len(urls(store)) == 2
+
+
+def test_title_that_fits_two_arxiv_papers_is_kept_apart(store):
+    for number in ("1801.00001", "1801.00002"):
+        store.save_paper(arxiv(number, authors=["T. Kipf"]), "maths")
+    assert store.save_paper(doi("10.1000/a", authors=["T. Kipf"]), "maths").is_new
+    assert len(urls(store)) == 3

@@ -245,7 +245,8 @@ def _date(value: str | None) -> datetime | None:
 
 
 def _tidy(text: str | None) -> str:
-    return " ".join((text or "").split())
+    # Half of a split character cannot be saved, so it becomes a question mark.
+    return " ".join((text or "").encode("utf-8", "replace").decode().split())
 
 
 def _read_all(
@@ -265,6 +266,10 @@ def _unreadable(name: str) -> PaperSourceError:
     return PaperSourceError(f"{name} gave an answer that could not be read.")
 
 
+def _refused(name: str, key_name: str) -> PaperSourceError:
+    return PaperSourceError(f"{name} did not accept {key_name}. Check it in .env.")
+
+
 def _get(
     client: httpx.Client,
     name: str,
@@ -279,11 +284,14 @@ def _get(
         response = client.get(url, params=params, headers=headers, follow_redirects=follow_redirects)
     except httpx.HTTPError as error:
         raise PaperSourceError(f"Could not reach {name} ({type(error).__name__}).") from error
+    except UnicodeEncodeError:
+        # The key holds a character that no key has, such as a curly quote.
+        raise _refused(name, key_name) from None
     status = response.status_code
     if status == 200:
         return response
     if status in (401, 403) and has_key:
-        raise PaperSourceError(f"{name} did not accept {key_name}. Check it in .env.")
+        raise _refused(name, key_name)
     if status == 429:
         tip = f" Set {key_name} in .env to get your own limit." if key_name and not has_key else ""
         raise PaperSourceError(f"{name} limit reached. Try again later.{tip}")

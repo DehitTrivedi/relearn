@@ -36,7 +36,7 @@ Picked: B.
 ## Matching rules
 
 - Match on arXiv ID, ignoring the version, or on DOI, ignoring case. An arXiv DOI (`10.48550/arXiv.<id>`) counts as an arXiv ID.
-- If no ID matches, match on the same cleaned-up title and the same first author.
+- If no ID matches, match on the same cleaned-up title and the same first author. Given names must agree too, where both are written out. If the title fits papers with different arXiv IDs, do not merge.
 - Never merge two papers whose arXiv IDs differ.
 - On a match, keep the first saved copy and its URL, and fill in missing details.
 - If a new result shows that two saved papers are the same, combine them and keep the topics of both.

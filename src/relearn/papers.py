@@ -17,7 +17,10 @@ ARXIV_DOI = "10.48550/arxiv."
 def arxiv_key(value: str) -> str | None:
     """Read an arXiv ID or link, without its version."""
     match = ARXIV_ID.match(value.strip())
-    return f"arxiv:{match[1].lower()}" if match else None
+    if not match:
+        return None
+    # arXiv treats math.GT/0309136 and math/0309136 as one paper.
+    return "arxiv:" + re.sub(r"^([a-z-]+)\.[a-z]{2}/", r"\1/", match[1].lower())
 
 
 def doi_key(value: str) -> str | None:
@@ -32,11 +35,35 @@ def doi_key(value: str) -> str | None:
 
 
 def title_key(title: str, authors: list[str]) -> str | None:
-    """Give the same text for one title and first author, however they are written."""
+    """Give the same text for one title and first author's surname, however they are written.
+
+    Two people can share a surname, so check same_first_author as well.
+    """
     words = _words(title)
-    first = authors[0] if authors else ""
-    names = _words(first.split(",")[0]).split()
-    return f"title:{words}|{names[-1]}" if words and names else None
+    surname, _ = _first_author(authors)
+    return f"title:{words}|{surname}" if words and surname else None
+
+
+def same_first_author(one: list[str], two: list[str]) -> bool:
+    """Compare surnames, and given names as far as both are written out."""
+    surname, given = _first_author(one)
+    other_surname, other_given = _first_author(two)
+    if surname != other_surname:
+        return False
+    if not given or not other_given:
+        return True
+    if len(given) == 1 or len(other_given) == 1:
+        return given[0] == other_given[0]
+    return given == other_given
+
+
+def _first_author(authors: list[str]) -> tuple[str, str]:
+    """The surname and first given name, from "Thomas N. Kipf" or "Kipf, Thomas N."."""
+    before, comma, after = (authors[0] if authors else "").partition(",")
+    names, given = _words(before).split(), _words(after).split()
+    if not comma:
+        given = names[:-1]
+    return names[-1] if names else "", given[0] if given else ""
 
 
 def combine(kept: SourceItem, new: SourceItem) -> SourceItem:

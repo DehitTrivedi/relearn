@@ -276,3 +276,14 @@ def test_doi_link_keeps_special_characters():
     works = [{"id": f"https://openalex.org/W{n}", "title": "T", "doi": f"10.1000/a#{n}"} for n in (1, 2)]
     found = OpenAlexSource(Fake(json({"results": works})).client, KEY).search("graphs", 5)
     assert [p.url for p in found] == ["https://doi.org/10.1000/a%231", "https://doi.org/10.1000/a%232"]
+
+
+def test_broken_characters_can_be_saved():
+    body = b'{"data": [{"paperId": "p1", "title": "T \\ud835", "abstract": "\\ud835 bad"}]}'
+    [paper] = SemanticScholarSource(Fake(httpx.Response(200, content=body)).client).search("graphs", 5)
+    assert "bad" in paper.model_dump_json()
+
+
+def test_key_with_curly_quotes_is_refused_clearly():
+    with pytest.raises(PaperSourceError, match="did not accept OPENALEX_API_KEY"):
+        OpenAlexSource(Fake().client, "“key”").search("graphs", 5)

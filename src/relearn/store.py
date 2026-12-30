@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from relearn.models import SourceItem
-from relearn.papers import arxiv_key, combine, title_key
+from relearn.papers import arxiv_key, combine, same_first_author, title_key
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS items (
@@ -105,7 +105,13 @@ class Store:
         found = self._by_keys(item.ids, item.id)
         if not found:
             key = title_key(item.title, item.authors)
-            found = self._by_keys([key] if key else [])
+            found = [
+                saved
+                for saved in self._by_keys([key] if key else [])
+                if same_first_author(saved.authors, item.authors)
+            ]
+            if not _arxiv_ids(item) and len(set().union(*map(_arxiv_ids, found))) > 1:
+                return []  # The title fits several papers, and nothing says which one.
         # Different arXiv IDs always mean different papers.
         arxiv = _arxiv_ids(item)
         copies = []

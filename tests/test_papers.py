@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 import pytest
 
 from relearn.models import SourceItem
-from relearn.papers import arxiv_key, combine, doi_key, title_key
+from relearn.papers import arxiv_key, combine, doi_key, same_first_author, title_key
 
 
 @pytest.mark.parametrize(
@@ -21,6 +21,7 @@ def test_arxiv_key(value):
 
 def test_keys():
     assert arxiv_key("cs/0112017v1") == "arxiv:cs/0112017"
+    assert arxiv_key("math.GT/0309136") == arxiv_key("math/0309136") == "arxiv:math/0309136"
     assert arxiv_key("nonsense") is None
     assert doi_key("https://doi.org/10.1109/TNN.2008.2005605") == "doi:10.1109/tnn.2008.2005605"
     assert doi_key("10.48550/arXiv.1609.02907") == "arxiv:1609.02907"
@@ -78,3 +79,15 @@ def test_combine():
     }
     assert result.fetched_at == late
     assert combine(result, new.model_copy(update={"text": "Other"})).text == "Abstract"
+
+
+@pytest.mark.parametrize("other", ["T. Kipf", "Kipf, Thomas", "Kipf, T. N.", "Kipf", "THOMAS KIPF"])
+def test_same_first_author(other):
+    assert same_first_author(["Thomas N. Kipf"], [other])
+    assert same_first_author([other], ["Thomas N. Kipf"])
+
+
+@pytest.mark.parametrize("other", ["Yu Zhang", "Wen Zhang", "Y. Zhang", "Wei Li"])
+def test_different_first_author(other):
+    assert not same_first_author(["Wei Zhang"], [other])
+    assert not same_first_author([other], ["Wei Zhang"])
