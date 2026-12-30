@@ -2,3 +2,27 @@ source: Graph neural network
 link: https://en.wikipedia.org/wiki/Graph_neural_network
 use: tuning
 ---
+Graph neural network: an artificial neural network designed for tasks whose inputs are graphs
+  also called: GNN
+Permutation equivariance: the property that reordering input nodes reorders the output node representations in the same way
+Global pooling: a permutation-invariant layer that produces a fixed-size representation of the whole graph
+  also called: readout layer
+Message passing neural network: a framework where nodes iteratively update their representations by aggregating messages from immediate neighbors
+  also called: MPNN, pairwise message passing
+Local pooling: a layer that coarsens a graph into a smaller intermediate graph by selecting or clustering nodes
+Oversmoothing: an issue in deep GNNs where stacking too many layers makes node representations indistinguishable
+Oversquashing: a bottleneck in deep GNNs caused by squeezing long-range dependencies into fixed-size node vectors
+Graph convolutional network: a GNN layer that generalizes convolutions to graphs using a normalized adjacency matrix with self-loops
+  also called: GCN
+Graph attention network: a GNN that computes learnable, softmax-normalized attention weights to focus on more important neighbors
+  also called: GAT
+Gated graph sequence neural network: a GNN variant that updates node representations with a GRU cell to output sequences
+  also called: GGS-NN
+Differentiable pooling: a node-clustering pooling method that learns soft assignments of nodes to clusters to form a coarsened graph
+  also called: DiffPool
+Top-k pooling: a local pooling method that scores nodes with a learnable projection vector and keeps only the top-k highest-scoring nodes
+Self-attention pooling: an extension of top-k pooling that uses a GNN to score nodes using both graph features and topology
+Homophily: the tendency for connected nodes in a graph to share the same labels or similar attributes
+Heterophily: the property of graphs where connected nodes tend to have different labels or attributes, which can hurt standard GNN performance
+Graph parallelism: distributing a single large input graph across multiple GPUs by partitioning its nodes and edges
+Graph flattening: converting a graph into tabular features via L-hop aggregation so non-graph models like tree ensembles can score nodes

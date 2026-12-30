@@ -2,3 +2,13 @@ source: An Introduction to Graph Neural Networks
 link: https://www.youtube.com/watch?v=aFnHYEv71U4
 use: kept aside
 ---
+Graph: a data structure made of entities (nodes or vertices), connections between them (edges), and optional global attributes
+Graph-level prediction: predicting a property of an entire graph, such as whether a molecule is toxic
+Node-level prediction: classifying individual nodes, such as assigning users to communities
+Edge-level prediction: predicting connections between nodes, such as suggesting new friendships
+Permutation invariance: the requirement that a graph algorithm give the same result regardless of how nodes are ordered in an adjacency matrix
+Message passing: the core GNN operation where each node gathers messages from neighbors, aggregates them with sum, mean, or max, and updates its representation
+Graph Convolutional Network: a GNN architecture that aggregates direct neighbor features normalized by node degrees to balance different connectivities
+  also called: GCN
+Graph Attention Network: a GNN architecture that computes softmax-normalized attention scores to weight each neighbor by importance instead of treating them equally
+  also called: GAT
