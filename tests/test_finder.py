@@ -5,6 +5,7 @@ import pytest
 from conftest import completion, concept, verdict
 
 from relearn.concepts import ConceptList
+from relearn.config import CONCEPT_MAX_TOKENS, CONCEPT_MODEL
 from relearn.finder import Budget, BudgetError, find_concepts, plan
 from relearn.model_store import NANO, ModelStore
 from relearn.router import ModelError, Router
@@ -204,7 +205,9 @@ def test_budget_stops_before_sending(run, router, finder_model):
 
 def test_failed_request_counts_in_full(router, finder_model):
     finder_model.found = [httpx.Response(500)]
-    need = router.quote("Hi", schema={"properties": {"concepts": {}}}, max_tokens=8000)
+    need = router.quote(
+        "Hi", schema={"properties": {"concepts": {}}}, model=CONCEPT_MODEL, max_tokens=CONCEPT_MAX_TOKENS
+    )
     budget = Budget(router, need)
     with pytest.raises(ModelError):
         budget.ask("Hi", system="", schema={"properties": {"concepts": {}}}, fresh=False)

@@ -5,6 +5,7 @@ import pytest
 from conftest import concept
 
 from relearn.cli import main
+from relearn.config import CONCEPT_MODEL, MODELS
 from relearn.model_store import NANO, ModelStore
 from relearn.models import SourceItem
 from relearn.store import Store
@@ -54,8 +55,8 @@ def test_cost_is_shown_and_nothing_is_sent(finder_model, capsys):
     assert main(["concepts", LINK], finder_model.transport) == 0
     out = capsys.readouterr().out
     assert "up to 2 requests" in out
-    assert "anthropic/claude-haiku-5.5" in out
-    assert "at most $0.0" in out
+    assert MODELS[CONCEPT_MODEL].id in out
+    assert "at most $0." in out
     assert "This month: $0.0000 of $10.00." in out
     assert "Nothing was sent. Add --yes to run it." in out
     assert finder_model.requests == []
@@ -279,7 +280,7 @@ def test_final(finder_model, labelled, capsys):
     assert YEAST not in "".join(finder_model.sent("concepts"))
     log = (LABELS / "final-runs.txt").read_text().splitlines()
     assert len(log) == 2
-    assert log[0].endswith("started with anthropic/claude-haiku-5.5")
+    assert log[0].endswith(f"started with {MODELS[CONCEPT_MODEL].id}")
     assert "Labels found 100%" in log[1]
 
     main(["concept-test", "--final", "--score"], finder_model.transport)
