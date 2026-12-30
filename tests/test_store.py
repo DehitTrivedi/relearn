@@ -1,4 +1,5 @@
 import sqlite3
+from datetime import UTC, datetime
 
 import pytest
 
@@ -214,3 +215,50 @@ def test_reading_updates_old_notes(store):
     for count in (1, 2):
         store.save_reading(first.model_copy(update={"extra": first.extra | {"read_failures": count}}), "maths")
     assert store.items("maths")[0].extra["read_failures"] == 2
+
+
+def video(**changes):
+    link = "https://www.youtube.com/watch?v=a"
+    fields = {"source": "youtube", "kind": "video", "title": "A video", "url": link, "extra": {"pages": [link]}}
+    return SourceItem(**fields | changes)
+
+
+def test_video_details_are_replaced_but_the_transcript_stays(store):
+    first = video(summary="Old", metrics={"views": 1})
+    assert store.save_video(first, "maths") is True
+    assert store.add_transcript(first.id, 0, 60, "[0:00] Hi", "a-model", done=True) is True
+
+    assert store.save_video(video(title="New"), "physics") is False
+    [saved] = store.items("physics")
+    assert (saved.title, saved.summary, saved.metrics) == ("New", "", {})
+    assert saved.text == "[0:00] Hi"
+    assert saved.extra["transcript"]["done"] is True
+    assert store.items("maths") == [saved]
+
+    store.save_video(video(title="Newer"), None)
+    assert store.item(first.id).title == "Newer"
+    assert store.topics() == ["maths", "physics"]
+
+
+def test_transcript_pieces_are_added_in_order_and_once(store):
+    first = video()
+    store.save_video(first, "maths")
+    assert store.add_transcript(first.id, 0, 10, "One", "a-model", done=False)
+    assert not store.add_transcript(first.id, 0, 10, "Again", "a-model", done=False)
+    assert store.item(first.id).extra["transcript"]["next"] == 10
+    assert store.add_transcript(first.id, 10, 20, "", "a-model", done=False)
+    assert store.add_transcript(first.id, 20, 30, "Two", "a-model", done=True)
+    saved = store.item(first.id)
+    assert saved.text == "One\nTwo"
+    assert saved.fetched_at == first.fetched_at
+    note = saved.extra["transcript"]
+    assert (note["model"], note["next"], note["done"]) == ("a-model", 30, True)
+    assert not store.add_transcript(first.id, 30, 40, "More", "a-model", done=True)
+
+
+def test_videos_before(store):
+    old = video(fetched_at=datetime(2026, 1, 1, tzinfo=UTC))
+    store.save_video(old, "maths")
+    store.save(item(fetched_at=datetime(2026, 1, 1, tzinfo=UTC)), "maths")
+    assert store.videos_before(datetime(2026, 1, 1, tzinfo=UTC)) == []
+    assert store.videos_before(datetime(2026, 1, 2, tzinfo=UTC)) == [old]

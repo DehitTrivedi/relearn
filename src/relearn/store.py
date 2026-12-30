@@ -3,6 +3,7 @@
 import sqlite3
 from collections import Counter
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 from relearn.models import SourceItem
@@ -130,6 +131,52 @@ class Store:
             }
             self._write(saved.model_copy(update=changes), topic)
 
+    def save_video(self, item: SourceItem, topic: str | None) -> bool:
+        """Save a video's details, under a topic if one is given. Return True if it is new.
+
+        All old details are replaced, because YouTube does not allow keeping them.
+        The transcript is kept, since it did not come from YouTube's API.
+        """
+        with self._db:
+            self._db.execute("BEGIN IMMEDIATE")
+            saved = self.item(item.id)
+            if saved and saved.kind != item.kind:
+                item = saved
+            elif saved and "transcript" in saved.extra:
+                extra = item.extra | {"transcript": saved.extra["transcript"]}
+                item = item.model_copy(update={"text": saved.text, "extra": extra})
+            self._write(item, topic)
+        return saved is None
+
+    def add_transcript(
+        self, item_id: str, start: int, end: int, text: str, model: str, done: bool
+    ) -> bool:
+        """Add the next piece of a transcript. Return False if it is not the next one."""
+        with self._db:
+            self._db.execute("BEGIN IMMEDIATE")
+            saved = self.item(item_id)
+            if saved is None:
+                return False
+            old = saved.extra.get("transcript", {})
+            if old.get("done") or old.get("next", 0) != start:
+                return False
+            made_at = datetime.now(UTC).isoformat()
+            note = {"model": model, "made_at": made_at, "next": end, "done": done}
+            changes = {
+                "text": "\n".join(part for part in (saved.text, text) if part),
+                "extra": saved.extra | {"transcript": note},
+            }
+            self._write(saved.model_copy(update=changes), None)
+        return True
+
+    def videos_before(self, cutoff: datetime) -> list[SourceItem]:
+        """Videos whose details were fetched before a time."""
+        rows = self._db.execute(
+            "SELECT data FROM items WHERE kind = 'video' AND fetched_at < ? ORDER BY rowid",
+            (cutoff.astimezone(UTC).isoformat(),),
+        )
+        return [SourceItem.model_validate_json(data) for (data,) in rows]
+
     def item(self, item_id: str) -> SourceItem | None:
         return next(iter(self._by_keys([], item_id)), None)
 
@@ -171,7 +218,8 @@ class Store:
             self._db.execute(f"DELETE FROM {table} WHERE item_id = ?", (old,))
         self._db.execute("DELETE FROM items WHERE id = ?", (old,))
 
-    def _write(self, item: SourceItem, topic: str) -> None:
+    def _write(self, item: SourceItem, topic: str | None) -> None:
+        """Save an item, and add it to a topic if one is given."""
         self._db.execute(
             """
             INSERT INTO items (id, source, kind, title, url, fetched_at, data)
@@ -191,6 +239,8 @@ class Store:
                 item.model_dump_json(),
             ),
         )
+        if topic is None:
+            return
         self._db.execute(
             "INSERT INTO topic_items (topic, item_id) VALUES (?, ?) "
             "ON CONFLICT (topic, item_id) DO NOTHING",

@@ -25,6 +25,8 @@ def isolated(monkeypatch, tmp_path):
         "OPENROUTER_API_KEY",
         "EXA_API_KEY",
         "FIRECRAWL_API_KEY",
+        "YOUTUBE_API_KEY",
+        "GEMINI_API_KEY",
     ):
         monkeypatch.setenv(name, "")
         monkeypatch.delenv(name)
@@ -228,3 +230,21 @@ def web(monkeypatch):
     monkeypatch.setenv("EXA_API_KEY", "key")
     monkeypatch.setenv("FIRECRAWL_API_KEY", "key")
     return FakeWeb()
+
+
+def make_video(video_id, description="", **changes):
+    """A video in the shape that the YouTube API gives."""
+    video = {
+        "id": video_id,
+        "snippet": {
+            "title": f"Video {video_id}",
+            "channelTitle": "A channel",
+            "publishedAt": "2026-01-02T03:04:05Z",
+            "description": description,
+            "liveBroadcastContent": "none",
+        },
+        "contentDetails": {"duration": "PT12M34S"},
+        "statistics": {"viewCount": "1234"},
+        "status": {"license": "youtube"},
+    }
+    return video | changes
