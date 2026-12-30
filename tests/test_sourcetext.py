@@ -113,3 +113,21 @@ def test_pieces_start_at_headings():
     first, second = Prepared(text, ()).pieces(250)
     assert first.endswith("more")
     assert second.startswith("## Two")
+
+
+NOTE = "\n\n- **Graphs and Hypergraphs**\n\n  C. Berge.\n\n  Elsevier. 1976.\n\n\\[36\\]\n\n"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (f"A hypergraph{NOTE}, where edges join many nodes.", "A hypergraph, where edges join many nodes."),
+        (f"Known{NOTE}or context vector.", "Known or context vector."),
+        (f"One{NOTE.rstrip()}{NOTE}. Two.", "One. Two."),
+        (f"One.{NOTE}## Two", "One.\n\n## Two"),
+        (f"One.{NOTE}Two.", "One.\n\nTwo."),
+        ("Steps\n\n- Mix\n\n  Slowly.\n\n- Bake", "Steps\n\n- Mix\n\n  Slowly.\n\n- Bake"),
+    ],
+)
+def test_footnote_inside_a_sentence_is_taken_out(text, expected):
+    assert prepare(text, False).text == expected

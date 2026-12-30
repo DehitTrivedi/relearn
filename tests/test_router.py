@@ -1,10 +1,11 @@
+import hashlib
 import json
 
 import httpx
 import pytest
 from conftest import completion
 
-from relearn.config import MODELS
+from relearn.config import MODELS, REASONING_EFFORT
 from relearn.model_store import NANO, ModelStore, OverLimitError
 from relearn.router import ModelError, Router, most_cost
 
@@ -267,3 +268,29 @@ def test_answer_without_the_parts_asked_for_is_not_saved(router, models):
         with pytest.raises(ModelError, match="fixed shape"):
             router.ask("Hello", schema=SCHEMA | {"required": ["a"]})
     assert len(models.requests) == 2
+
+
+def test_shape_is_sent_in_the_order_it_was_written(router, models):
+    # The model writes its answer in this order.
+    fields = {name: {"type": "string"} for name in ("name", "meaning", "answer")}
+    shape = {"type": "object", "properties": fields, "required": []}
+    models.answer = completion("{}")
+    router.ask("Hello", schema=shape)
+    sent = json.loads(models.requests[0].content)["response_format"]["json_schema"]["schema"]
+    assert list(sent["properties"]) == ["name", "meaning", "answer"]
+    other = shape | {"properties": dict(reversed(fields.items()))}
+    assert not router.ask("Hello", schema=other).was_saved
+
+
+def test_answers_saved_without_a_shape_are_still_found(router, models):
+    # These keys were made with sorted names, and a new key would mean paying again.
+    body = {
+        "model": MODELS["haiku"].id,
+        "messages": [{"role": "user", "content": "Hello"}],
+        "max_tokens": 9,
+        "reasoning": {"effort": REASONING_EFFORT},
+    }
+    old = hashlib.sha256(json.dumps(body, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+    router._store.save(old, MODELS["haiku"].id, "Saved before")
+    assert router.ask("Hello", model="haiku", max_tokens=9).text == "Saved before"
+    assert models.requests == []

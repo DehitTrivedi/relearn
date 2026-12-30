@@ -59,7 +59,7 @@ TRANSCRIPT_NOTE = (
 )
 COMPARE = f"""\
 You keep a list of concepts for a learner clean. You get saved concepts (S1, S2...) and new ones \
-(N1, N2...). Give one answer for each new concept.
+(N1, N2...). Give an answer for every new concept, under its label.
 
 verdict says how the new concept compares with the saved ones and with the other new ones:
 - same: it is the same idea as another concept, even if the names differ
@@ -76,17 +76,11 @@ size says if the new concept can be explained in a few minutes and quizzed on:
 {DATA_RULE}"""
 
 
-def _shape(list_name: str, /, **properties: Any) -> dict[str, Any]:
-    entry = {
+def _object(**properties: Any) -> dict[str, Any]:
+    return {
         "type": "object",
         "properties": properties,
         "required": list(properties),
-        "additionalProperties": False,
-    }
-    return {
-        "type": "object",
-        "properties": {list_name: {"type": "array", "items": entry}},
-        "required": [list_name],
         "additionalProperties": False,
     }
 
@@ -101,14 +95,20 @@ SIZES = {
     "unsure": "the size is not clear",
 }
 NOT_CLEAR = "the comparison was not clear"
-FIND_SHAPE = _shape("concepts", name=TEXT, other_names=TEXTS, meaning=TEXT, passage=TEXT, needs=TEXTS)
-COMPARE_SHAPE = _shape(
-    "answers",
-    concept=TEXT,
+# A model may end a list after one item if each item ends in long text, so passage is not last.
+CONCEPT = _object(name=TEXT, other_names=TEXTS, meaning=TEXT, passage=TEXT, needs=TEXTS)
+FIND_SHAPE = _object(concepts={"type": "array", "items": CONCEPT})
+VERDICT = _object(
     verdict={"type": "string", "enum": VERDICTS},
     other=TEXT,
     size={"type": "string", "enum": list(SIZES)},
 )
+
+
+def _compare_shape(count: int) -> dict[str, Any]:
+    """Has a place for each new concept, because a model can leave some out of a list."""
+    answers = _object(**{f"N{n}": {"$ref": "#/$defs/verdict"} for n in range(1, count + 1)})
+    return _object(answers=answers) | {"$defs": {"verdict": VERDICT}}
 
 
 class _Suggestion(BaseModel):
@@ -120,7 +120,6 @@ class _Suggestion(BaseModel):
 
 
 class _Verdict(BaseModel):
-    concept: str
     verdict: str
     other: str
     size: str
@@ -215,7 +214,7 @@ def find_concepts(
         prompt = _find_prompt(title, piece, is_transcript)
         answer = budget.ask(prompt, system=FIND, schema=FIND_SHAPE, fresh=fresh)
         found = []
-        for suggestion in _entries(answer, "concepts"):
+        for suggestion in _part(answer, "concepts", list):
             result = _check(suggestion, prepared, item_id, is_transcript)
             if isinstance(result, str):
                 report.dropped[result] += 1
@@ -228,11 +227,11 @@ def find_concepts(
     return report
 
 
-def _entries(answer: dict[str, Any], name: str) -> list[Any]:
-    entries = answer.get(name)
-    if not isinstance(entries, list):
+def _part(answer: dict[str, Any], name: str, kind: type) -> Any:
+    part = answer.get(name)
+    if not isinstance(part, kind):
         raise ModelError("The model's answer was not in the shape that was asked for.")
-    return entries
+    return part
 
 
 def _marked(note: str, text: str) -> str:
@@ -279,14 +278,13 @@ def _compare(
     budget: Budget, concepts: ConceptList, found: list[Found], fresh: bool, report: Report
 ) -> None:
     prompt, saved = _compare_prompt(budget, concepts, found)
-    answer = budget.ask(prompt, system=COMPARE, schema=COMPARE_SHAPE, fresh=fresh)
+    answer = budget.ask(prompt, system=COMPARE, schema=_compare_shape(len(found)), fresh=fresh)
     verdicts: dict[str, _Verdict] = {}
-    for entry in _entries(answer, "answers"):
+    for label, entry in _part(answer, "answers", dict).items():
         try:
-            given = _Verdict.model_validate(entry)
+            verdicts[label] = _Verdict.model_validate(entry)
         except ValidationError:
             continue
-        verdicts.setdefault(given.concept, given)
 
     new = {f"N{n}": one for n, one in enumerate(found, start=1)}
     names = {label: one.name for label, one in (*saved.items(), *new.items())}
@@ -347,6 +345,7 @@ def _compare_prompt(
     budget: Budget, concepts: ConceptList, found: list[Found]
 ) -> tuple[str, dict[str, Concept]]:
     """Offer the likely matches, or fewer of them if the request would be too long."""
+    shape = _compare_shape(len(found))
     for limit in range(LIKELY, -1, -1):
         likely = [concepts.likely(one, limit) for one in found]
         offered = {concept.id: concept for matches in likely for concept in matches}
@@ -356,7 +355,7 @@ def _compare_prompt(
             "new": [_describe(f"N{n}", one) for n, one in enumerate(found, start=1)],
         }
         prompt = _marked("", json.dumps(lists, ensure_ascii=False, indent=1))
-        if budget.quote(prompt, system=COMPARE, schema=COMPARE_SHAPE, fresh=True) <= _compare_most():
+        if budget.quote(prompt, system=COMPARE, schema=shape, fresh=True) <= _compare_most():
             return prompt, saved
     raise ModelError("Too many concepts were found in one part of the text to compare them.")
 

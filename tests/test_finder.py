@@ -281,3 +281,32 @@ def test_concept_found_again_in_changed_text_keeps_its_links(run, finder_model, 
     assert names(concepts) == ["Yeast", "Dough"]
     assert concepts.links == {("needs", 2, 1)}
     assert concepts.concepts[1].unsure == []
+
+
+def shape(request):
+    return json.loads(request.content)["response_format"]["json_schema"]["schema"]
+
+
+def test_model_names_a_concept_before_it_explains_it(run, finder_model):
+    # A list can end after one item if each item ends in long free text, so passage is not last.
+    run()
+    entry = shape(finder_model.requests[0])["properties"]["concepts"]["items"]
+    assert list(entry["properties"]) == ["name", "other_names", "meaning", "passage", "needs"]
+
+
+def test_every_new_concept_must_get_an_answer(run, finder_model):
+    finder_model.found = [[concept("Yeast", YEAST), concept("Proofing", PROOFING), concept("Salt", SALT)]]
+    run()
+    sent = shape(finder_model.requests[1])
+    answers = sent["properties"]["answers"]
+    assert list(answers["properties"]) == answers["required"] == ["N1", "N2", "N3"]
+    assert answers["additionalProperties"] is False
+    [entry] = sent["$defs"].values()
+    assert list(entry["properties"]) == entry["required"] == ["verdict", "other", "size"]
+
+
+def test_comparison_in_the_wrong_shape_stops_the_run(run, finder_model):
+    finder_model.found = [[concept("Yeast", YEAST)]]
+    finder_model.verdicts = [completion('{"answers": []}')]
+    with pytest.raises(ModelError):
+        run()

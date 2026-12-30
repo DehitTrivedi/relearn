@@ -22,6 +22,10 @@ _ADDRESS = (
 PICTURE = re.compile(r"!\[" + _WORDS + r"\]" + _ADDRESS)
 LINK = re.compile(r"(?<!\\)\[" + _WORDS + r"\]" + _ADDRESS)
 CITATION = re.compile(r"\\\[[^\[\]]{1,8}\\\]")
+# Some pages put a footnote inside a sentence: a list item with the title, its details, and [6].
+_FOOTNOTE = r"(?:\n\n- [^\n]+(?:\n\n {1,8}\S[^\n]*){1,6}\n\n\\\[\d{1,4}\\\])+"
+FOOTNOTE_BEFORE_WORD = re.compile(_FOOTNOTE + r"\n\n(?=[a-z])")
+FOOTNOTE = re.compile(_FOOTNOTE + r"(?:\n\n(?=[.,;:)]))?")
 BARE_ADDRESS = re.compile(r"<?\bhttps?://[^\s<>)\]]+>?")
 JOINED_TAG = re.compile(r"</?(?:a|b|strong|i|em|u|s|del|small|span|sub|sup|font|code|kbd)(?:\s[^<>]*)?/?>", re.I)
 TAG = re.compile(
@@ -106,7 +110,9 @@ def _clean(text: str) -> str:
     text = UNDERLINE.sub(r"\2", EMPHASIS.sub(r"\2", text))
     text = html.unescape(text)
     lines = (re.sub(r"(?<=\S)[ \t]{2,}", " ", line).rstrip() for line in text.split("\n"))
-    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    text = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    text = FOOTNOTE_BEFORE_WORD.sub(" ", text)
+    return FOOTNOTE.sub("", text)
 
 
 def _without(text: str, start: str, end: str) -> str:

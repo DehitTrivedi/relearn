@@ -202,7 +202,9 @@ def _with_price(body: dict[str, Any], price: Price) -> bytes:
 
 
 def _encode(body: dict[str, Any]) -> bytes:
-    return json.dumps(body, ensure_ascii=False, sort_keys=True).encode("utf-8", "replace")
+    # A model fills in a shape in the order it is written, so that order must be kept.
+    is_sorted = "response_format" not in body
+    return json.dumps(body, ensure_ascii=False, sort_keys=is_sorted).encode("utf-8", "replace")
 
 
 def _nano(dollars: Decimal) -> int:

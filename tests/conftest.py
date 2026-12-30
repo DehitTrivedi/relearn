@@ -227,14 +227,24 @@ class FakeConcepts(FakeModels):
     def _shape(body):
         return body["response_format"]["json_schema"]["schema"]["properties"]
 
+    @staticmethod
+    def _by_label(verdicts):
+        if not isinstance(verdicts, list):
+            return verdicts
+        answers = {}
+        for n, given in enumerate(verdicts, start=1):
+            is_whole = isinstance(given, dict)
+            answers[given["concept"] if is_whole else f"N{n}"] = given
+        return answers
+
     def handle(self, request):
         self.requests.append(request)
         if "concepts" in self._shape(json.loads(request.content)):
             answer = {"concepts": self.found.pop(0) if self.found else []}
         elif self.verdicts:
-            answer = {"answers": self.verdicts.pop(0)}
+            answer = {"answers": self._by_label(self.verdicts.pop(0))}
         else:
-            answer = {"answers": [verdict(f"N{n}") for n in range(1, 50)]}
+            answer = {"answers": self._by_label([verdict(f"N{n}") for n in range(1, 50)])}
         if isinstance(next(iter(answer.values())), httpx.Response):
             return next(iter(answer.values()))
         return completion(json.dumps(answer), self.cost)
