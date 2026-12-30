@@ -100,7 +100,7 @@ class Router:
             cost = most
         self._store.settle(call, cost)
         text = _read_text(data)
-        if schema and not _is_object(text):
+        if schema and not _fits(text, schema):
             raise ModelError("The model did not answer in the fixed shape that was asked for.")
         self._store.save(key, chosen.id, text)
         return Answer(text, model, cost, False)
@@ -236,11 +236,13 @@ def _read_text(data: dict[str, Any]) -> str:
     return text
 
 
-def _is_object(text: str) -> bool:
+def _fits(text: str, schema: dict[str, Any]) -> bool:
+    """A quick check, so that a useless answer is not saved. The caller checks the rest."""
     try:
-        return isinstance(json.loads(text), dict)
+        answer = json.loads(text)
     except ValueError:
         return False
+    return isinstance(answer, dict) and all(name in answer for name in schema.get("required", []))
 
 
 def _unreadable() -> ModelError:

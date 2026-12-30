@@ -37,10 +37,16 @@ def test_only_the_words_are_kept(text, expected):
     assert plain(text) == expected
 
 
-@pytest.mark.parametrize("part", ["[", "[a](", "<!--", "<script>", "![", "<b ", "[a](b(", "**a", "\\[", "[\\]"])
+@pytest.mark.parametrize("part", ["[", "[a](", "<!--", "<script>", "![", "<b ", "[a](b(", "**a", "[a]( ", "\\[", "[\\]"])
 def test_hostile_text_is_quick(part):
     start = time.perf_counter()
     plain(part * (20_000 // len(part)))
+    assert time.perf_counter() - start < 0.5
+
+
+def test_many_spaces_are_quick():
+    start = time.perf_counter()
+    plain("[a](" + " " * 20_000)
     assert time.perf_counter() - start < 0.5
 
 

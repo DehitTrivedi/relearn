@@ -315,3 +315,36 @@ def test_missing_label_text(finder_model, labelled, capsys):
 def test_no_label_files(finder_model, capsys):
     assert main(["concept-test"], finder_model.transport) == 1
     assert "labels" in capsys.readouterr().err
+
+
+def test_kept_aside_sources_are_not_read_before_the_final_test(finder_model, labelled, capsys):
+    save(url="https://e.com/salt", text="Salt slows the yeast right down.")
+    assert main(["concepts", "https://e.com/salt", "--yes"], finder_model.transport) == 1
+    assert "kept aside" in capsys.readouterr().err
+    assert finder_model.requests == []
+    (LABELS / "final-runs.txt").write_text("2026-01-01: started with x\n")
+    assert main(["concepts", "https://e.com/salt", "--yes"], finder_model.transport) == 0
+
+
+def test_concept_test_shows_how_many_labels_were_read(finder_model, labelled, capsys):
+    main(["concept-test"], finder_model.transport)
+    assert "01-bread.txt: 1 label" in capsys.readouterr().out
+
+
+def test_two_runs_at_once(finder_model, capsys):
+    save()
+    save(url="https://e.com/rye", title="Rye", text=f"{PROOFING} More.")
+    finder_model.found = [[concept("Yeast", YEAST)], [concept("Proofing", PROOFING)]]
+    handle, started = finder_model.handle, []
+
+    def handle_with_another_run(request):
+        answer = handle(request)
+        if not started:
+            started.append(True)
+            assert main(["concepts", "https://e.com/rye", "--yes"], finder_model.transport) == 0
+        return answer
+
+    transport = httpx.MockTransport(handle_with_another_run)
+    assert main(["concepts", LINK, "--yes"], transport) == 1
+    assert "Another run changed the concepts" in capsys.readouterr().err
+    assert saved_names() == ["Proofing"]

@@ -234,3 +234,50 @@ def test_unreadable_answer_stops_the_run(run, finder_model):
     finder_model.found = [completion("[1, 2]")]
     with pytest.raises(ModelError):
         run()
+
+
+@pytest.mark.parametrize(
+    "link",
+    ["youtu.be/abc", "bit.ly/x", "evil.xyz/a", "evil.com", "example.com?x=1", "arxiv.org", "mailto:a@b.c", "a@evil.shop"],
+)
+def test_links_of_every_kind_are_refused(run, finder_model, concepts, link):
+    finder_model.found = [
+        [concept("Yeast", YEAST, f"Alive, see {link}"), concept("Salt", SALT, other_names=[link], needs=[link])]
+    ]
+    run()
+    [salt] = concepts.concepts.values()
+    assert (salt.name, salt.other_names, salt.wanted) == ("Salt", [], [])
+
+
+@pytest.mark.parametrize("name", ["Node.js", "torch.nn", "Input/output", "e.g. this and/or that", "0.5/1.5 ratio"])
+def test_names_that_only_look_like_links(run, finder_model, concepts, name):
+    finder_model.found = [[concept(name, YEAST)]]
+    run()
+    assert names(concepts) == [name]
+
+
+def test_broken_characters_from_the_model(run, finder_model, concepts):
+    finder_model.found = [[concept("Yeast \ud83d", YEAST)]]
+    run()
+    assert names(concepts) == ["Yeast ?"]
+
+
+def test_size_counts_for_a_joined_concept_too(run, finder_model, concepts):
+    finder_model.found = [[concept("Yeast", YEAST), concept("Leaven", YEAST)]]
+    finder_model.verdicts = [[verdict("N1"), verdict("N2", "same", "N1", "too big")]]
+    run()
+    assert concepts.concepts[1].unsure == ["too big"]
+
+
+@pytest.mark.parametrize("answer", ["new", "unsure"])
+def test_concept_found_again_in_changed_text_keeps_its_links(run, finder_model, concepts, answer):
+    finder_model.found = [[concept("Yeast", YEAST)], [concept("Dough", PROOFING, needs=["Yeast"])]]
+    run(item="a")
+    run(TEXT + " B.", item="b")
+    concepts.start_again("a")
+    finder_model.found = [[concept("Yeast", YEAST)]]
+    finder_model.verdicts = [[verdict("N1", answer, "S1" if answer == "unsure" else "")]]
+    run(TEXT + " New.", item="a")
+    assert names(concepts) == ["Yeast", "Dough"]
+    assert concepts.links == {("needs", 2, 1)}
+    assert concepts.concepts[1].unsure == []

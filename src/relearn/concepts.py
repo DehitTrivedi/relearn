@@ -1,6 +1,7 @@
 """The list of concepts, and the rules that need no model."""
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 LIKELY = 8
@@ -85,13 +86,14 @@ class ConceptList:
         self._take_in(concept, found)
         return concept
 
-    def join(self, concept_id: int, found: Found) -> None:
+    def join(self, concept_id: int, found: Found, reasons: Iterable[str] = ()) -> None:
         """Add a source that has the same concept."""
         concept = self.concepts[concept_id]
         # Written text is trusted more than a transcript.
         if concept.is_heard_only and not found.support.is_transcript:
             concept.meaning = found.meaning
         self._take_in(concept, found)
+        concept.reasons += [reason for reason in reasons if reason not in concept.reasons]
 
     def start_again(self, item_id: str) -> None:
         """Forget the passages from a source, because its text has changed.
@@ -102,7 +104,13 @@ class ConceptList:
             concept.supports = [s for s in concept.supports if s.item_id != item_id]
 
     def drop_unsupported(self) -> None:
-        """Remove concepts that no source supports, and the links to them."""
+        """Remove concepts that no source supports, and the links to them.
+
+        A concept that needs one of them waits for it again.
+        """
+        for kind, from_id, to_id in sorted(self.links):
+            if kind == "needs" and not self.concepts[to_id].supports:
+                self.concepts[from_id].wanted.append(self.concepts[to_id].name)
         self.concepts = {number: c for number, c in self.concepts.items() if c.supports}
         self.links = {link for link in self.links if {link[1], link[2]} <= self.concepts.keys()}
 

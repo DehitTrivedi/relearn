@@ -81,7 +81,11 @@ def main(argv: Sequence[str] | None = None, transport: httpx.BaseTransport | Non
     if args.command == "ask":
         return _ask(args.question, args.model, args.fresh, transport)
     if args.command == "concepts":
-        return _concepts(args.link, args.yes, args.db, transport)
+        try:
+            return _concepts(args.link, args.yes, args.db, transport)
+        except concept_test.LabelError as error:
+            _error(str(error))
+            return 1
     if args.command == "concept-test":
         use = concept_test.KEPT_ASIDE if args.final else concept_test.TUNING
         try:
@@ -473,6 +477,10 @@ def _concepts(link: str, yes: bool, db: Path, transport: httpx.BaseTransport | N
             print("The concepts in this source have already been found. Nothing was sent.")
             return 0
 
+        if _is_kept_aside(item) and FINAL_STARTED not in _final_log():
+            _error("This source is kept aside for the final concept test, so it must not be used before that.")
+            return 1
+
         router = Router(client, key, models)
         planned = plan(router, [(item.title, prepared, is_transcript)], fresh=False)
         print(_clean(item.title))
@@ -520,6 +528,9 @@ def _concept_test(use: str, twice: bool, yes: bool, transport: httpx.BaseTranspo
         router = Router(client, key, models)
         plans = [plan(router, texts, fresh) for fresh in fresh_runs]
         planned = Plan(sum(p.requests for p in plans), sum(p.most for p in plans))
+        for file in files:
+            count = len(file.labels)
+            print(f"{file.path.name}: {count} label{'' if count == 1 else 's'}")
         print(f"{len(files)} sources, {'2 runs' if twice else '1 run'}.")
         if is_final and (before := _final_log().count(FINAL_STARTED)):
             was = "1 final run has" if before == 1 else f"{before} final runs have"
@@ -633,6 +644,11 @@ def _final_log() -> str:
 def _add_to_final_log(line: str) -> None:
     with (LABELS / "final-runs.txt").open("a", encoding="utf-8") as log:
         log.write(line + "\n")
+
+
+def _is_kept_aside(item: SourceItem) -> bool:
+    files = concept_test.read_labels(LABELS, concept_test.KEPT_ASIDE)
+    return item.id in {file.item_id for file in files}
 
 
 def _saved_source(store: Store, link: str) -> SourceItem | None:

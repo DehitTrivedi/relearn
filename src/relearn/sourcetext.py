@@ -14,7 +14,10 @@ PIECE = 20_000
 MIN_WORDS = 5  # A shorter passage is too short to support anything.
 
 _WORDS = r"((?:\\.|[^\[\]\\])*)"
-_ADDRESS = r"""\(\s*<?[^\s()]*(?:\([^\s()]*\)[^\s()]*)*>?(?:\s+"[^"]*"|\s+'[^']*')?\s*\)"""
+_ADDRESS = (
+    r"\(\s{0,20}<?[^\s()]*(?:\([^\s()]*\)[^\s()]*)*>?"
+    r"""(?:\s{1,20}(?:"[^"]*"|'[^']*'))?\s{0,20}\)"""
+)
 # Only a bracket that is not escaped can start a link. Otherwise a long row of \[ is very slow.
 PICTURE = re.compile(r"!\[" + _WORDS + r"\]" + _ADDRESS)
 LINK = re.compile(r"(?<!\\)\[" + _WORDS + r"\]" + _ADDRESS)

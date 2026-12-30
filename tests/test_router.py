@@ -259,3 +259,11 @@ def test_answer_that_is_not_json_is_not_saved(router, models):
     models.answer = completion('{"a": "b"}')
     assert not router.ask("Hello", schema=SCHEMA).was_saved
     assert router.ask("Hello", schema=SCHEMA).was_saved
+
+
+def test_answer_without_the_parts_asked_for_is_not_saved(router, models):
+    models.answer = completion('{"b": 1}')
+    for _ in range(2):
+        with pytest.raises(ModelError, match="fixed shape"):
+            router.ask("Hello", schema=SCHEMA | {"required": ["a"]})
+    assert len(models.requests) == 2

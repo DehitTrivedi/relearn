@@ -207,3 +207,69 @@ def test_repeats_are_named(folder):
     run = [shown("Yeast"), shown("Salt"), shown("Leaven")]
     given = marks(folder, Leaven="label: Yeast", Salt="keep")
     assert judge(read_labels(folder, "tuning"), [run], given).repeated == [("Leaven", "Yeast")]
+
+
+def test_a_mark_still_works_when_its_target_is_not_found_again(folder):
+    write(folder, 1, "Yeast")
+    files = read_labels(folder, "tuning")
+    given = marks(folder, Leaven="keep", Raiser="repeats: Leaven", Riser="repeats: Yeast", Old="label: gone")
+    assert judge(files, [[shown("Raiser")]], given).scores.kept == 1
+    result = judge(files, [[shown("Riser")]], given)
+    assert (result.scores.kept, result.scores.labels_found) == (1, 1)
+
+
+def test_a_concept_with_two_labels_does_not_join_them(folder):
+    write(folder, 1, "One\nTwo")
+    files = read_labels(folder, "tuning")
+    given = marks(folder, Both="label: One; label: Two")
+    scores = judge(files, [[shown("One"), shown("Two")], [shown("Both")]], given).scores
+    assert (scores.kept, scores.repeats, scores.labels_found, scores.same) == (2, 0, 2, 1)
+    scores = judge(files, [[shown("One")], [shown("Both")]], given).scores
+    assert (scores.kept, scores.labels_found) == (1, 1)
+
+
+@pytest.mark.parametrize("order", [("One", "Two", "Both"), ("Both", "Two", "One")])
+def test_a_concept_that_adds_nothing_is_a_repeat(folder, order):
+    write(folder, 1, "One\nTwo")
+    given = marks(folder, Both="label: One; label: Two")
+    result = judge(read_labels(folder, "tuning"), [[shown(name) for name in order]], given)
+    assert (result.scores.kept, result.scores.repeats) == (2, 1)
+    assert [name for name, _ in result.repeated] == ["Both"]
+
+
+def test_other_names_do_not_take_over_a_label(folder):
+    write(folder, 1, "One\n  also called: Two\nTwo")
+    result = judge(read_labels(folder, "tuning"), [[shown("One")]], {})
+    assert result.missed == [("Bread", "Two")]
+
+
+@pytest.mark.parametrize(
+    "typed",
+    ["mark: keep", "  mark: keep\n  mark: ", "  mark: \n  mark: keep", "\tMark : keep", "# my note\n  mark: keep"],
+)
+def test_marks_typed_a_little_differently(folder, typed):
+    path = folder / "marks.txt"
+    path.write_text(f"Yeast: x\n{typed}\n")
+    write_marks(path, [shown("Salt")])
+    assert read_marks(path)["yeast"].is_kept
+    assert path.read_text().startswith(f"Yeast: x\n{typed}\n")
+
+
+@pytest.mark.parametrize("typed", ["  mark:\nkeep", "  mark:\n  keep", "mark keep", "  mark: keep\n  mark: drop"])
+def test_marks_that_cannot_be_read_say_where(folder, typed):
+    path = folder / "marks.txt"
+    path.write_text(f"Yeast: x\n{typed}\n")
+    with pytest.raises(LabelError, match=r"marks.txt, line \d"):
+        read_marks(path)
+
+
+def test_labels_typed_a_little_differently(folder):
+    write(folder, 1, "1. Yeast: alive\n* Salt\n# a note\n2) Oats\n  Also called: Avena; porridge\n")
+    [file] = read_labels(folder, "tuning")
+    assert [label.names for label in file.labels] == [("Yeast",), ("Salt",), ("Oats", "Avena", "porridge")]
+
+
+def test_a_wrapped_label_line_says_where(folder):
+    write(folder, 1, "Yeast: it is\n  alive\n")
+    with pytest.raises(LabelError, match="line 6"):
+        read_labels(folder, "tuning")

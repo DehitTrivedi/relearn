@@ -120,3 +120,22 @@ def test_needs_that_would_loop_are_reported_once(concepts):
     assert concepts.link_needs() == []
     assert len(concepts.links) == 2
     assert bread.wanted == []
+
+
+def test_a_need_waits_again_when_its_concept_goes(concepts):
+    yeast = concepts.add(found("Yeast", item="a"))
+    dough = concepts.add(found("Dough", needs=["Yeast"], item="b"))
+    concepts.link_needs()
+    concepts.start_again("a")
+    concepts.drop_unsupported()
+    assert (concepts.links, dough.wanted) == (set(), ["Yeast"])
+    again = concepts.add(found("Yeast", item="c"))
+    concepts.link_needs()
+    assert concepts.links == {("needs", dough.id, again.id)}
+    assert again.id != yeast.id
+
+
+def test_join_adds_new_reasons(concepts):
+    bread = concepts.add(found("Bread"), ["too big"])
+    concepts.join(bread.id, found("Bread", item="other"), ["too big", "too small"])
+    assert bread.reasons == ["too big", "too small"]
