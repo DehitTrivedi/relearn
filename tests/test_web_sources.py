@@ -271,3 +271,12 @@ def test_markdown_backslashes_do_not_cut_links_short():
     read = FirecrawlReader(Fake(scraped(text)).client, KEY).read(page())
     assert [found.url for found in read.links] == [link]
     assert read.text == text
+
+
+def test_exa_copies_of_papers_are_left_out():
+    copy = {"url": "https://exa.ai/library/publication/n0nv", "title": "Copy"}
+    fake = Fake(found(copy, {"url": "https://exa.ai/blog", "title": "Blog"}))
+    exa = ExaSource(fake.client, KEY)
+    assert [item.title for item in exa.search("graphs", 5)] == ["Blog"]
+    assert exa.left_out == 1
+    assert "exa.ai/library" in json.loads(fake.requests[0].content)["excludeDomains"]

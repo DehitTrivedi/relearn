@@ -33,6 +33,7 @@ Picked: B.
 ## Links
 
 - Every saved page keeps the exact link that Exa gave, as well as the tidied link used to spot repeats.
+- Exa's own pages about papers (`exa.ai/library`) are left out, because they are not the original.
 - If a page redirects, the final link is saved too. It never replaces the original.
 - A page that is dead or cannot be read keeps its link.
 - Links inside the page text are kept. Links to papers, videos and courses are also listed, as they are for READMEs.
@@ -63,7 +64,7 @@ Checked in the official docs on 2026-12-30.
 
 | Run | Uses | Free allowance |
 | --- | --- | --- |
-| `web` | $0.007. Up to $0.017 if extracts are charged, which Exa's pricing page does not make clear | $10 a month |
+| `web` | $0.007. A real search on 2026-12-30 showed that extracts are not charged | $10 a month |
 | `read`, 5 pages | 5 credits, or up to 10 if all are unexpected PDFs | 1,000 credits a month |
 
 `web` shows the cost that Exa reports. `read` shows the credits it expects to have used, because Firecrawl does not report them. The Firecrawl free plan allows 10 page reads a minute.

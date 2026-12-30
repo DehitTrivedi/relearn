@@ -27,6 +27,7 @@ OTHER_SOURCES = [
     "semanticscholar.org",
     "openalex.org",
 ]
+EXA_COPIES = "exa.ai/library"  # Exa's own pages about papers, which are not the original.
 GONE = (404, 410)
 NOT_CHARGED = (401, 403, 429)  # Firecrawl does not charge when the page answers with these.
 
@@ -80,7 +81,7 @@ class ExaSource:
         self.cost: float | None = None
         """Dollars for the last search, if Exa said."""
         self.left_out = 0
-        """Results of the last search that had no usable link."""
+        """Results of the last search that had no link to an original page."""
 
     def search(self, topic: str, limit: int) -> list[SourceItem]:
         body = {
@@ -88,7 +89,7 @@ class ExaSource:
             "type": "auto",
             "numResults": limit,
             "contents": {"highlights": True},
-            "excludeDomains": OTHER_SOURCES,
+            "excludeDomains": [*OTHER_SOURCES, EXA_COPIES],
         }
         _check_key(self.name, self.key_name, self._key)
         try:
@@ -113,6 +114,8 @@ class ExaSource:
     def _read(self, result: Any) -> SourceItem | None:
         try:
             link = result["url"].strip()
+            if re.match(rf"https?://(www\.)?{re.escape(EXA_COPIES)}(/|$)", link, re.IGNORECASE):
+                return None
             highlights = result.get("highlights")
             parts = map(_tidy, highlights if isinstance(highlights, list) else [])
             return SourceItem(

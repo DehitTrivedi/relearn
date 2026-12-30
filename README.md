@@ -68,7 +68,7 @@ relearn web "graph neural networks" --limit 9
 relearn read "graph neural networks" --limit 5
 ```
 
-`web` makes one Exa search and saves the links with a short extract. It costs $0.007, or up to $0.017 if Exa charges for the extracts, and shows the cost that Exa reports. GitHub, YouTube and paper sites are left out, because they have their own sources.
+`web` makes one Exa search and saves the links with a short extract. It costs $0.007, and shows the cost that Exa reports. GitHub, YouTube and paper sites are left out, because they have their own sources.
 
 `read` sends saved pages that have no text yet to Firecrawl, and saves the text as Markdown. Each page uses 1 credit, or 2 if it turns out to be a PDF. Pages are only read once. Links that end in `.pdf` are skipped, and other PDFs are cut to their first page.
 

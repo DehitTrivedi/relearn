@@ -180,7 +180,7 @@ def _web(topic: str, limit: int, db: Path, transport: httpx.BaseTransport | None
                 saved[item.id] = is_new
                 print(f"Saved {_clean(item.title)}")
     if exa.left_out:
-        _error(f"Left out {exa.left_out} results that had no usable link.")
+        _error(f"Left out {exa.left_out} results that had no link to an original page.")
     new = sum(saved.values())
     cost = "Exa did not say what it cost." if exa.cost is None else f"Exa cost ${exa.cost:.4f}."
     print(f"{new} new, {len(saved) - new} updated. {cost}")
