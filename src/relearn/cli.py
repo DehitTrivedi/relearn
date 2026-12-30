@@ -11,7 +11,9 @@ from pathlib import Path
 import httpx
 
 from relearn import transcripts
+from relearn.concepts import Support
 from relearn.config import (
+    CONCEPT_MODEL,
     DEFAULT_DB,
     DEFAULT_MODEL,
     DEFAULT_MODEL_DB,
@@ -28,12 +30,14 @@ from relearn.config import (
     semantic_scholar_key,
     youtube_key,
 )
+from relearn.finder import Budget, BudgetError, Plan, Report, find_concepts, plan
 from relearn.links import classify
 from relearn.model_store import NANO, ModelStore, OverLimitError
 from relearn.models import SourceItem, url_id
 from relearn.router import ModelError, Router
 from relearn.sources import papers, web, youtube
 from relearn.sources.github import MAX_LIMIT, GitHubError, GitHubSource, RateLimitError, make_client
+from relearn.sourcetext import prepare
 from relearn.store import Store
 
 MAX_PAGES = 10  # One Exa search costs more above this, and Firecrawl's free plan reads 10 a minute.
@@ -72,6 +76,8 @@ def main(argv: Sequence[str] | None = None, transport: httpx.BaseTransport | Non
         return _transcript(args.link, args.db, transport)
     if args.command == "ask":
         return _ask(args.question, args.model, args.fresh, transport)
+    if args.command == "concepts":
+        return _concepts(args.link, args.yes, args.db, transport)
     return _show(args.topic, args.db)
 
 
@@ -101,6 +107,11 @@ def _parser() -> argparse.ArgumentParser:
         "transcript", parents=[saved], help="make a transcript of a saved YouTube video"
     )
     transcript.add_argument("link", type=_topic, help="the video's link, as relearn show gives it")
+    concepts = commands.add_parser(
+        "concepts", parents=[saved], help="find the concepts in a saved source (costs money)"
+    )
+    concepts.add_argument("link", type=_topic, help="the source's link, as relearn show gives it")
+    concepts.add_argument("--yes", action="store_true", help="run it, after seeing what it could cost")
     commands.add_parser("show", parents=[shared], help="show what is saved for a topic")
     ask = commands.add_parser("ask", help="ask a model a question")
     ask.add_argument("question", type=_topic, help='for example "What is a graph?"')
@@ -409,6 +420,88 @@ def _ask(question: str, model: str, fresh: bool, transport: httpx.BaseTransport 
     return 0
 
 
+def _concepts(link: str, yes: bool, db: Path, transport: httpx.BaseTransport | None) -> int:
+    key = openrouter_key()
+    if not key:
+        _error("Set OPENROUTER_API_KEY in .env to find concepts.")
+        return 1
+    if not db.is_file():
+        _error("That source is not saved yet. Use a link that relearn show gives.")
+        return 1
+    limit = MONTHLY_LIMIT_USD * NANO
+    with (
+        Store(db) as store,
+        httpx.Client(transport=transport) as client,
+        ModelStore(DEFAULT_MODEL_DB, limit) as models,
+    ):
+        item = _saved_source(store, link)
+        if not item:
+            _error("That source is not saved yet. Use a link that relearn show gives.")
+            return 1
+        is_transcript = item.kind == "video"
+        if is_transcript and item.text and not item.extra.get("transcript", {}).get("done"):
+            _error("The transcript of this video is not finished. Run relearn transcript again first.")
+            return 1
+        prepared = prepare(item.text, is_transcript)
+        if not prepared.text:
+            _error("This source has no saved text to find concepts in.")
+            return 1
+        if store.is_done(item):
+            print("The concepts in this source have already been found. Nothing was sent.")
+            return 0
+
+        router = Router(client, key, models)
+        planned = plan(router, [(item.title, prepared, is_transcript)], fresh=False)
+        print(_clean(item.title))
+        _print_plan(planned, models)
+        if not yes:
+            print("Nothing was sent. Add --yes to run it.")
+            return 0
+        concepts = store.concepts()
+        concepts.start_again(item.id)
+        budget = Budget(router, planned.most)
+        try:
+            report = find_concepts(budget, concepts, item.id, item.title, prepared, is_transcript)
+        except (BudgetError, ModelError, OverLimitError) as error:
+            _error(f"{error} No concepts were saved. Run this again to carry on from the answers so far.")
+            return 1
+        if not store.save_concepts(concepts, item):
+            _error("Another run changed the concepts, so these were not saved. Run this again.")
+            return 1
+        _print_report(report)
+        spent = models.spent()
+    print(f"Cost {_dollars(budget.spent)}. This month: {_dollars(spent)} of ${MONTHLY_LIMIT_USD:.2f}.")
+    return 0
+
+
+def _saved_source(store: Store, link: str) -> SourceItem | None:
+    known = classify(link.strip())
+    for url in (known.url if known else link, link):
+        try:
+            item = store.item(url_id(url))
+        except ValueError:  # It is not a web address.
+            continue
+        if item:
+            return item
+    return None
+
+
+def _print_plan(planned: Plan, models: ModelStore) -> None:
+    print(
+        f"This is up to {planned.requests} requests to {MODELS[CONCEPT_MODEL].id}, "
+        f"and costs at most {_dollars(planned.most)}. "
+        f"This month: {_dollars(models.spent())} of ${MONTHLY_LIMIT_USD:.2f}."
+    )
+
+
+def _print_report(report: Report) -> None:
+    print(f"{report.added} new, {report.joined} joined to concepts already saved.")
+    for reason, count in report.dropped.items():
+        print(f"Dropped {count} because {reason}.")
+    for link in report.refused:
+        print(_clean(f"Refused a link that would make a loop: {link}"))
+
+
 def _dollars(nano: int) -> str:
     """Round up to 4 places, so a small cost never shows as nothing."""
     return f"${-(-nano // (NANO // 10_000)) / 10_000:.4f}"
@@ -417,17 +510,60 @@ def _dollars(nano: int) -> str:
 def _show(topic: str, db: Path) -> int:
     items: list[SourceItem] = []
     topics: list[str] = []
+    concepts = ""
     if db.is_file():
         with Store(db) as store:
             items = store.items(topic)
             topics = store.topics()
+            concepts = _describe_concepts(store, {item.id for item in items})
     if not items:
         _error(f'Nothing saved for "{topic}". Run: relearn github "{topic}"')
         if topics:
             _error("Saved topics: " + ", ".join(topics))
         return 1
     print("\n\n".join(_describe(n, item) for n, item in enumerate(items, start=1)))
+    if concepts:
+        print(f"\n{concepts}")
     return 0
+
+
+def _describe_concepts(store: Store, item_ids: set[str]) -> str:
+    """The concepts that these items support, each with its passages and original links."""
+    saved = store.concepts()
+    shown = [c for c in saved.concepts.values() if any(s.item_id in item_ids for s in c.supports)]
+    if not shown:
+        return ""
+    unsure = sum(bool(concept.unsure) for concept in shown)
+    parts = [f"{len(shown)} concepts, {unsure} unsure"]
+    for number, concept in enumerate(shown, start=1):
+        lines = [f"{number}. {concept.name}"]
+        if concept.unsure:
+            lines.append("Unsure: " + ", ".join(concept.unsure))
+        if concept.other_names:
+            lines.append("Also called: " + ", ".join(concept.other_names))
+        lines.append(concept.meaning)
+        for kind, label in (("needs", "Needs"), ("part of", "Part of"), ("related", "Related to")):
+            others = [to for k, frm, to in sorted(saved.links) if (k, frm) == (kind, concept.id)]
+            if kind == "related":
+                others += [frm for k, frm, to in sorted(saved.links) if (k, to) == (kind, concept.id)]
+            names = [saved.concepts[other].name for other in others]
+            if kind == "needs":
+                names += [f"{name} (not found yet)" for name in concept.wanted]
+            if names:
+                lines.append(f"{label}: {', '.join(names)}")
+        for support in concept.supports:
+            note = " (from a transcript, so it may contain mistakes)" if support.is_transcript else ""
+            lines += [f'"{support.passage}"{note}', _passage_link(store, support)]
+        first, *rest = (_clean(line) for line in lines)
+        parts.append("\n".join([first, *(f"   {line}" for line in rest)]))
+    return "\n\n".join(parts)
+
+
+def _passage_link(store: Store, support: Support) -> str:
+    """The original link, at the right moment of a video."""
+    item = store.item(support.item_id)
+    link = web.exact_link(item) if item.kind == "page" else item.url
+    return f"{link}&t={support.seconds}s" if support.seconds else link
 
 
 def _describe(number: int, item: SourceItem) -> str:
