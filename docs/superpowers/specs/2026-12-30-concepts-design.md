@@ -1,6 +1,6 @@
 # Concepts: design
 
-Status: waiting for approval. This is [Session 2](../../../tasks/2-concepts.md).
+Status: approved 2026-12-30. This is [Session 2](../../../tasks/2-concepts.md).
 
 ## Goal
 
