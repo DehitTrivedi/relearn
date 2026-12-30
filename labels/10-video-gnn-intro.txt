@@ -1,0 +1,4 @@
+source: An Introduction to Graph Neural Networks
+link: https://www.youtube.com/watch?v=aFnHYEv71U4
+use: kept aside
+---

@@ -1,0 +1,4 @@
+source: Semi-Supervised Classification with Graph Convolutional Networks
+link: https://arxiv.org/abs/1609.02907
+use: tuning
+---

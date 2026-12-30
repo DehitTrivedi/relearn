@@ -1,0 +1,4 @@
+source: Graph neural network
+link: https://en.wikipedia.org/wiki/Graph_neural_network
+use: tuning
+---

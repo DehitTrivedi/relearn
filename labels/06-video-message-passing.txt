@@ -1,0 +1,4 @@
+source: Message Passing: How Graph Neural Networks Actually Work
+link: https://www.youtube.com/watch?v=1DmNdMUbDkg
+use: tuning
+---

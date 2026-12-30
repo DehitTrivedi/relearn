@@ -1,0 +1,4 @@
+source: What is a Graph Neural Network | IBM
+link: https://www.ibm.com/think/topics/graph-neural-network
+use: kept aside
+---

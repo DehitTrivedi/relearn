@@ -1,0 +1,4 @@
+source: Neural Message Passing for Quantum Chemistry
+link: https://arxiv.org/abs/1704.01212
+use: tuning
+---

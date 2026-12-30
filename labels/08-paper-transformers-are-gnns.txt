@@ -1,0 +1,4 @@
+source: Transformers are Graph Neural Networks
+link: https://arxiv.org/abs/2506.22084
+use: kept aside
+---
