@@ -4,7 +4,7 @@ The first version has the GitHub source, the local index and two commands. Paper
 
 | Session | What it adds | Status |
 | --- | --- | --- |
-| [1. Sources](tasks/1-sources.md) | Web search, page reader, papers, YouTube, courses, model router | In progress: papers, model router, web search, page reader and YouTube done |
+| [1. Sources](tasks/1-sources.md) | Web search, page reader, papers, YouTube, model router | Done |
 | [2. Concepts](tasks/2-concepts.md) | Pulling out concepts, and the concept test | Not started |
 | [3. Drive](tasks/3-drive.md) | Starter files, Inbox, sync, dry run | Not started |
 | [4. Daily run](tasks/4-daily-run.md) | Review list, Start here, schedule, status | Not started |

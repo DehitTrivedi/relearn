@@ -17,7 +17,7 @@ This is the first version. It can:
 - Show what is saved for a topic.
 - Ask a model a question through OpenRouter, within a monthly spending limit.
 
-What it finds is saved in a local file, `data/relearn.db`. Google Drive, courses and concepts are not built yet. See [PLAN.md](PLAN.md).
+What it finds is saved in a local file, `data/relearn.db`. Google Drive and concepts are not built yet. See [PLAN.md](PLAN.md).
 
 ## Setup
 
