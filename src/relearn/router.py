@@ -46,6 +46,10 @@ class ModelError(Exception):
         """The start of an answer that was cut off."""
 
 
+class CutOffError(ModelError):
+    """The answer reached the output limit. It was paid for, but another one may be shorter."""
+
+
 @dataclass(frozen=True)
 class Answer:
     text: str
@@ -230,7 +234,7 @@ def _read_text(data: dict[str, Any]) -> str:
         raise _unreadable() from error
     text = text.encode("utf-8", "replace").decode() if isinstance(text, str) else ""
     if reason == "length":
-        raise ModelError("The answer was cut off at the output limit, so it was not saved.", text)
+        raise CutOffError("The answer was cut off at the output limit, so it was not saved.", text)
     if reason != "stop":
         raise ModelError(f"The model stopped early ({reason}).")
     if not text.strip():

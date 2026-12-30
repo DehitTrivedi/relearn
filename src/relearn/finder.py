@@ -16,7 +16,7 @@ from pydantic import BaseModel, ValidationError
 
 from relearn.concepts import LIKELY, Concept, ConceptList, Found, Support, name_key
 from relearn.config import CONCEPT_MAX_TOKENS, CONCEPT_MODEL, MODELS
-from relearn.router import ModelError, Router, most_cost
+from relearn.router import CutOffError, ModelError, Router, most_cost
 from relearn.sourcetext import Prepared
 
 COMPARE_BYTES = 40_000
@@ -79,7 +79,10 @@ You keep a list of concepts for a learner clean. You get saved concepts (S1, S2.
 
 verdict says how the new concept compares with the saved ones and with the other new ones:
 - same: it is the same idea as another concept, even if the names differ, or if one of them \
-says more about it. Two concepts with the same name are the same, unless they are about different things
+says more about it. Two concepts with the same name are the same, unless they are about different things. \
+It is also the same if a learner who knows one would learn almost nothing new from the other: \
+for example, an idea and what is stored in it, an idea and what it is used for, an idea and one \
+tool's own version of it, or a general idea and the same idea in one setting
 - part of: it is a smaller idea inside another concept
 - related: it is a separate idea that is close to another concept
 - new: it is a separate idea, and none of the others is close
@@ -158,6 +161,13 @@ class Budget:
         return self._router.quote(prompt, **_settings(system, schema, fresh))
 
     def ask(self, prompt: str, *, system: str, schema: dict[str, Any], fresh: bool) -> dict[str, Any]:
+        """Ask, and ask once more if the answer was cut off and the budget allows it."""
+        try:
+            return self._ask(prompt, system, schema, fresh)
+        except CutOffError:
+            return self._ask(prompt, system, schema, fresh)
+
+    def _ask(self, prompt: str, system: str, schema: dict[str, Any], fresh: bool) -> dict[str, Any]:
         need = self.quote(prompt, system=system, schema=schema, fresh=fresh)
         if self.spent + need > self.most:
             raise BudgetError("Stopped, because the next request could pass the most this run may cost.")
@@ -200,13 +210,16 @@ def plan(router: Router, texts: Iterable[tuple[str, Prepared, bool]], fresh: boo
 
     Each text is its title, the prepared text, and if it is a transcript.
     """
-    requests = most = 0
+    requests = most = spare = 0
     for title, prepared, is_transcript in texts:
         for piece in prepared.pieces():
             prompt = _find_prompt(title, piece, is_transcript)
-            most += router.quote(prompt, **_settings(FIND, FIND_SHAPE, fresh)) + _compare_most()
+            find = router.quote(prompt, **_settings(FIND, FIND_SHAPE, fresh))
+            most += find + _compare_most()
             requests += 2
-    return Plan(requests, most)
+            spare = max(spare, find, _compare_most())
+    # Room to ask once more if an answer is cut off.
+    return Plan(requests + 1, most + spare) if requests else Plan(0, 0)
 
 
 def _compare_most() -> int:

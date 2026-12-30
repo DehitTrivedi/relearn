@@ -187,7 +187,7 @@ def test_plan_covers_the_whole_run(run, router, finder_model, store):
     text = f"{YEAST}{' a' * 9_900}\n\n{PROOFING}{' b' * 9_900}"
     planned = plan(router, [("A title", prepare(text, False), False)], fresh=False)
     assert finder_model.requests == []
-    assert planned.requests == 4
+    assert planned.requests == 5
     finder_model.found = [[concept("Yeast", YEAST)], [concept("Proofing", PROOFING)]]
     seen = []
     ask = router.ask
@@ -313,3 +313,45 @@ def test_comparison_in_the_wrong_shape_stops_the_run(run, finder_model):
     finder_model.verdicts = [completion('{"answers": []}')]
     with pytest.raises(ModelError):
         run()
+
+
+CUT_OFF = completion('{"concepts": [', reason="length")
+
+
+def test_cut_off_answer_is_asked_for_once_more(run, finder_model, concepts):
+    finder_model.found = [CUT_OFF, [concept("Yeast", YEAST)]]
+    run()
+    assert names(concepts) == ["Yeast"]
+    assert len(finder_model.sent("concepts")) == 2
+
+
+def test_run_stops_if_the_second_answer_is_cut_off_too(run, finder_model):
+    finder_model.found = [CUT_OFF, CUT_OFF, [concept("Yeast", YEAST)]]
+    with pytest.raises(ModelError, match="cut off"):
+        run()
+    assert len(finder_model.requests) == 2
+
+
+def test_other_failures_are_not_asked_again(run, finder_model):
+    finder_model.found = [httpx.Response(500), [concept("Yeast", YEAST)]]
+    with pytest.raises(ModelError):
+        run()
+    assert len(finder_model.requests) == 1
+
+
+def test_plan_has_room_for_one_more_try(run, router, finder_model, concepts):
+    planned = plan(router, [("A title", prepare(TEXT, False), False)], fresh=False)
+    assert planned.requests == 3
+    finder_model.found = [CUT_OFF, [concept("Yeast", YEAST)]]
+    run(most=planned.most)
+    assert names(concepts) == ["Yeast"]
+    assert len(finder_model.requests) == 3
+
+
+def test_second_try_never_passes_the_budget(router, finder_model):
+    finder_model.found = [CUT_OFF]
+    settings = {"system": "", "schema": {"properties": {"concepts": {}}}, "fresh": False}
+    need = Budget(router, 0).quote("Hi", **settings)
+    with pytest.raises(BudgetError):
+        Budget(router, need).ask("Hi", **settings)
+    assert len(finder_model.requests) == 1

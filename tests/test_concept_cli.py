@@ -54,7 +54,7 @@ def test_cost_is_shown_and_nothing_is_sent(finder_model, capsys):
     save()
     assert main(["concepts", LINK], finder_model.transport) == 0
     out = capsys.readouterr().out
-    assert "up to 2 requests" in out
+    assert "up to 3 requests" in out
     assert MODELS[CONCEPT_MODEL].id in out
     assert "at most $0." in out
     assert "This month: $0.0000 of $10.00." in out
@@ -227,7 +227,7 @@ def test_concept_test_shows_the_cost_first(finder_model, labelled, capsys):
     assert main(["concept-test"], finder_model.transport) == 0
     out = capsys.readouterr().out
     assert "2 sources" in out
-    assert "up to 4 requests" in out
+    assert "up to 5 requests" in out
     assert "Add --yes" in out
     assert finder_model.requests == []
 
@@ -272,7 +272,7 @@ def test_final(finder_model, labelled, capsys):
     salt = [concept("Salt", "Salt slows the yeast right down.")]
     finder_model.found = [salt, salt]
     main(["concept-test", "--final"], finder_model.transport)
-    assert "up to 4 requests" in capsys.readouterr().out
+    assert "up to 6 requests" in capsys.readouterr().out
     assert not (LABELS / "final-runs.txt").exists()
     assert main(["concept-test", "--final", "--yes"], finder_model.transport) == 0
     out = capsys.readouterr().out
