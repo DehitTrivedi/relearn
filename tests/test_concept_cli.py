@@ -193,3 +193,125 @@ def test_show_leaves_out_concepts_of_other_topics(finder_model, capsys):
     capsys.readouterr()
     main(["show", "tea"])
     assert "Yeast" not in capsys.readouterr().out
+
+
+LABELS = Path("labels")
+TEXTS = Path("data/label-texts")
+
+
+@pytest.fixture
+def labelled():
+    """Two tuning sources and one kept aside."""
+    LABELS.mkdir()
+    TEXTS.mkdir(parents=True)
+    sources = [
+        ("01-bread", LINK, "tuning", YEAST, "Yeast: alive"),
+        ("02-video", VIDEO, "tuning", f"[0:00] {PROOFING}", "Proofing"),
+        ("03-secret", "https://e.com/salt", "kept aside", "Salt slows the yeast right down.", "Salt"),
+    ]
+    for name, link, use, text, label in sources:
+        (LABELS / f"{name}.txt").write_text(f"source: {name}\nlink: {link}\nuse: {use}\n---\n{label}\n")
+        (TEXTS / f"{name}.txt").write_text(text)
+
+
+def mark(path, **marks):
+    text = path.read_text()
+    for name, given in marks.items():
+        before, after = text.split(f"\n{name}:", 1)
+        text = f"{before}\n{name}:{after.replace('  mark: ', f'  mark: {given}', 1)}"
+    path.write_text(text)
+
+
+def test_concept_test_shows_the_cost_first(finder_model, labelled, capsys):
+    assert main(["concept-test"], finder_model.transport) == 0
+    out = capsys.readouterr().out
+    assert "2 sources" in out
+    assert "up to 4 requests" in out
+    assert "Add --yes" in out
+    assert finder_model.requests == []
+
+
+def test_concept_test_on_tuning_sources(finder_model, labelled, capsys):
+    (TEXTS / "03-secret.txt").unlink()  # Reading it would fail.
+    finder_model.found = [[concept("Yeast", YEAST), concept("Life", YEAST)], [concept("Proofing", PROOFING)]]
+    assert main(["concept-test", "--yes"], finder_model.transport) == 0
+    out = capsys.readouterr().out
+    assert "1 concept needs a mark in labels/marks-tuning.txt" in out
+    assert "Worth keeping" not in out
+    assert "Salt" not in "".join(finder_model.sent("concepts"))
+    assert not Path("data/relearn.db").exists()
+
+    sent = len(finder_model.requests)
+    mark(LABELS / "marks-tuning.txt", Life="drop")
+    assert main(["concept-test", "--score"], finder_model.transport) == 0
+    out = capsys.readouterr().out
+    assert len(finder_model.requests) == sent
+    lines = [" ".join(line.split()) for line in out.splitlines()]
+    assert "Worth keeping: 67% (2 of 3), target at least 90%: missed" in lines
+    assert "Labels found: 100% (2 of 2), target at least 80%: met" in lines
+    assert "Duplicates: 0% (0 of 3), target under 5%: met" in lines
+    assert "1 of the 3 concepts is marked unsure." in lines
+    assert "second run" not in out
+
+
+def test_scoring_needs_a_run_but_no_key(finder_model, labelled, capsys, monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "")
+    assert main(["concept-test", "--score"], finder_model.transport) == 1
+    assert "no saved run" in capsys.readouterr().err
+
+
+def test_twice_adds_a_second_fresh_run(finder_model, labelled, capsys):
+    finder_model.found = [[concept("Yeast", YEAST)], [concept("Proofing", PROOFING)], [concept("Yeast", YEAST)]]
+    assert main(["concept-test", "--twice", "--yes"], finder_model.transport) == 0
+    assert len(finder_model.sent("concepts")) == 4
+    assert "Same on a second run: 50%, target" in " ".join(capsys.readouterr().out.split())
+
+
+def test_final(finder_model, labelled, capsys):
+    salt = [concept("Salt", "Salt slows the yeast right down.")]
+    finder_model.found = [salt, salt]
+    main(["concept-test", "--final"], finder_model.transport)
+    assert "up to 4 requests" in capsys.readouterr().out
+    assert not (LABELS / "final-runs.txt").exists()
+    assert main(["concept-test", "--final", "--yes"], finder_model.transport) == 0
+    out = capsys.readouterr().out
+    assert "Same on a second run: 100%" in " ".join(out.split())
+    assert YEAST not in "".join(finder_model.sent("concepts"))
+    log = (LABELS / "final-runs.txt").read_text().splitlines()
+    assert len(log) == 2
+    assert log[0].endswith("started with anthropic/claude-haiku-5.5")
+    assert "Labels found 100%" in log[1]
+
+    main(["concept-test", "--final", "--score"], finder_model.transport)
+    assert len((LABELS / "final-runs.txt").read_text().splitlines()) == 2
+    capsys.readouterr()
+    main(["concept-test", "--final"], finder_model.transport)
+    assert "1 final run has been started before" in capsys.readouterr().out
+
+
+def test_failed_test_keeps_the_last_result(finder_model, labelled, capsys):
+    finder_model.found = [[concept("Yeast", YEAST)], [concept("Proofing", PROOFING)]]
+    main(["concept-test", "--yes"], finder_model.transport)
+    before = Path("data/concept-test/tuning.json").read_text()
+    finder_model.found = [httpx.Response(500)]
+    assert main(["concept-test", "--twice", "--yes"], finder_model.transport) == 1
+    assert Path("data/concept-test/tuning.json").read_text() == before
+
+
+def test_unlabelled_sources_are_refused(finder_model, labelled, capsys):
+    path = LABELS / "02-video.txt"
+    path.write_text(path.read_text().replace("Proofing\n", ""))
+    assert main(["concept-test", "--yes"], finder_model.transport) == 1
+    assert "02-video.txt has no labels yet" in capsys.readouterr().err
+    assert finder_model.requests == []
+
+
+def test_missing_label_text(finder_model, labelled, capsys):
+    (TEXTS / "02-video.txt").unlink()
+    assert main(["concept-test", "--yes"], finder_model.transport) == 1
+    assert "data/label-texts/02-video.txt" in capsys.readouterr().err
+
+
+def test_no_label_files(finder_model, capsys):
+    assert main(["concept-test"], finder_model.transport) == 1
+    assert "labels" in capsys.readouterr().err

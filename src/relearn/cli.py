@@ -1,6 +1,7 @@
 """The relearn command."""
 
 import argparse
+import json
 import re
 import sys
 from collections import Counter
@@ -10,8 +11,8 @@ from pathlib import Path
 
 import httpx
 
-from relearn import transcripts
-from relearn.concepts import Support
+from relearn import concept_test, transcripts
+from relearn.concepts import Concept, ConceptList, Support
 from relearn.config import (
     CONCEPT_MODEL,
     DEFAULT_DB,
@@ -48,6 +49,9 @@ QUIET_END = 5 * 60  # Seconds without speech at the end of a part that are worth
 # YouTube says details must be refreshed or deleted within 30 days.
 REFRESH_AFTER = timedelta(days=20)
 HIDE_AFTER = timedelta(days=30)
+LABELS = Path("labels")
+LABEL_TEXTS = Path("data/label-texts")
+FINAL_STARTED = "started with"
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]+")
 CONTROL_IN_LINES = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]+")
 LINK_NAMES = {
@@ -78,6 +82,15 @@ def main(argv: Sequence[str] | None = None, transport: httpx.BaseTransport | Non
         return _ask(args.question, args.model, args.fresh, transport)
     if args.command == "concepts":
         return _concepts(args.link, args.yes, args.db, transport)
+    if args.command == "concept-test":
+        use = concept_test.KEPT_ASIDE if args.final else concept_test.TUNING
+        try:
+            if args.score:
+                return _score_test(use)
+            return _concept_test(use, args.twice or args.final, args.yes, transport)
+        except concept_test.LabelError as error:
+            _error(str(error))
+            return 1
     return _show(args.topic, args.db)
 
 
@@ -112,6 +125,16 @@ def _parser() -> argparse.ArgumentParser:
     )
     concepts.add_argument("link", type=_topic, help="the source's link, as relearn show gives it")
     concepts.add_argument("--yes", action="store_true", help="run it, after seeing what it could cost")
+    test = commands.add_parser(
+        "concept-test", help="score found concepts against the hand-written labels (costs money)"
+    )
+    test.add_argument(
+        "--final", action="store_true", help="use the sources kept aside, twice. Only once tuning is done"
+    )
+    test.add_argument("--twice", action="store_true", help="add a second run, to see if it finds the same")
+    action = test.add_mutually_exclusive_group()
+    action.add_argument("--yes", action="store_true", help="run it, after seeing what it could cost")
+    action.add_argument("--score", action="store_true", help="score the last run again. Costs nothing")
     commands.add_parser("show", parents=[shared], help="show what is saved for a topic")
     ask = commands.add_parser("ask", help="ask a model a question")
     ask.add_argument("question", type=_topic, help='for example "What is a graph?"')
@@ -472,6 +495,144 @@ def _concepts(link: str, yes: bool, db: Path, transport: httpx.BaseTransport | N
         spent = models.spent()
     print(f"Cost {_dollars(budget.spent)}. This month: {_dollars(spent)} of ${MONTHLY_LIMIT_USD:.2f}.")
     return 0
+
+
+def _concept_test(use: str, twice: bool, yes: bool, transport: httpx.BaseTransport | None) -> int:
+    files = _labels(use)
+    texts = []
+    for file in files:
+        path = LABEL_TEXTS / file.path.name
+        if not path.is_file():
+            raise concept_test.LabelError(f"The text of {file.path.name} is missing. It should be at {path}.")
+        with path.open(encoding="utf-8", newline="") as text:  # Keep the text exactly as it was saved.
+            known = classify(file.link)
+            is_transcript = bool(known and known.kind == "youtube")
+            texts.append((file.source, prepare(text.read(), is_transcript), is_transcript))
+    key = openrouter_key()
+    if not key:
+        _error("Set OPENROUTER_API_KEY in .env to run the concept test.")
+        return 1
+
+    is_final = use == concept_test.KEPT_ASIDE
+    fresh_runs = [is_final, True] if twice else [is_final]
+    limit = MONTHLY_LIMIT_USD * NANO
+    with httpx.Client(transport=transport) as client, ModelStore(DEFAULT_MODEL_DB, limit) as models:
+        router = Router(client, key, models)
+        plans = [plan(router, texts, fresh) for fresh in fresh_runs]
+        planned = Plan(sum(p.requests for p in plans), sum(p.most for p in plans))
+        print(f"{len(files)} sources, {'2 runs' if twice else '1 run'}.")
+        if is_final and (before := _final_log().count(FINAL_STARTED)):
+            was = "1 final run has" if before == 1 else f"{before} final runs have"
+            print(f"Careful: {was} been started before. The sources kept aside must not be used for tuning.")
+        _print_plan(planned, models)
+        if not yes:
+            print("Nothing was sent. Add --yes to run it.")
+            return 0
+
+        made_at = f"{datetime.now(UTC):%Y-%m-%d %H:%M:%S} UTC"
+        model = MODELS[CONCEPT_MODEL].id
+        if is_final:
+            _add_to_final_log(f"{made_at}: {FINAL_STARTED} {model}")
+        budget = Budget(router, planned.most)
+        runs = []
+        for fresh in fresh_runs:
+            concepts = ConceptList()
+            dropped: Counter[str] = Counter()
+            try:
+                for file, text in zip(files, texts, strict=True):
+                    dropped += find_concepts(budget, concepts, file.item_id, *text, fresh).dropped
+            except (BudgetError, ModelError, OverLimitError) as error:
+                _error(f"{error} The test did not finish, so there is no result.")
+                return 1
+            runs.append([_to_json(concept) for concept in concepts.concepts.values()])
+            for reason, count in dropped.items():
+                print(f"Run {len(runs)}: dropped {count} because {reason}.")
+        spent = models.spent()
+    print(f"Cost {_dollars(budget.spent)}. This month: {_dollars(spent)} of ${MONTHLY_LIMIT_USD:.2f}.")
+    path = _result_path(use)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    result = {"made_at": made_at, "model": model, "runs": runs}
+    path.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+    return _score_test(use)
+
+
+def _labels(use: str) -> list[concept_test.LabelFile]:
+    files = concept_test.read_labels(LABELS, use)
+    if not files:
+        raise concept_test.LabelError(
+            f'There are no files for "{use}" in {LABELS}/. Run this in the Relearn folder.'
+        )
+    for file in files:
+        if not file.labels:
+            raise concept_test.LabelError(f"{file.path.name} has no labels yet.")
+    return files
+
+
+def _to_json(concept: Concept) -> dict[str, object]:
+    return {
+        "name": concept.name,
+        "names": concept.names,
+        "meaning": concept.meaning,
+        "items": sorted({support.item_id for support in concept.supports}),
+        "unsure": concept.unsure,
+        "passages": [support.passage for support in concept.supports],
+    }
+
+
+def _score_test(use: str) -> int:
+    """Score the last run with the marks given so far. Sends nothing."""
+    files = _labels(use)
+    path = _result_path(use)
+    if not path.is_file():
+        _error("There is no saved run to score. Run the test first.")
+        return 1
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    runs = [
+        [
+            concept_test.Shown(
+                c["name"], tuple(c["names"]), c["meaning"], frozenset(c["items"]), bool(c["unsure"])
+            )
+            for c in run
+        ]
+        for run in saved["runs"]
+    ]
+    marks_path = LABELS / ("marks-final.txt" if use == concept_test.KEPT_ASIDE else "marks-tuning.txt")
+    result = concept_test.judge(files, runs, concept_test.read_marks(marks_path))
+    for source, name in result.missed:
+        print(_clean(f"Label not found: {name} ({source})"))
+    for name, other in result.repeated:
+        print(_clean(f"Repeat: {name} is the same as {other}"))
+    if not result.scores:
+        concept_test.write_marks(marks_path, result.unmarked)
+        count = len(result.unmarked)
+        need = "1 concept needs a mark" if count == 1 else f"{count} concepts need a mark"
+        print(f"{need} in {marks_path}. Then add --score instead of --yes to see the scores, for free.")
+        return 0
+    scores = result.scores
+    for row in scores.rows():
+        detail = f" ({row.detail})" if row.detail else ""
+        print(f"{row.name}: {row.share:.0%}{detail}, target {row.target}: {'met' if row.is_met else 'missed'}")
+    print(f"{scores.unsure} of the {scores.found} concepts {'is' if scores.unsure == 1 else 'are'} marked unsure.")
+    if use == concept_test.KEPT_ASIDE:
+        text = ", ".join(f"{row.name} {row.share:.0%}" for row in scores.rows())
+        line = f"{saved['made_at']}: {text}"
+        if line not in _final_log().splitlines():
+            _add_to_final_log(line)
+    return 0
+
+
+def _result_path(use: str) -> Path:
+    return Path("data/concept-test") / ("final.json" if use == concept_test.KEPT_ASIDE else "tuning.json")
+
+
+def _final_log() -> str:
+    path = LABELS / "final-runs.txt"
+    return path.read_text(encoding="utf-8") if path.is_file() else ""
+
+
+def _add_to_final_log(line: str) -> None:
+    with (LABELS / "final-runs.txt").open("a", encoding="utf-8") as log:
+        log.write(line + "\n")
 
 
 def _saved_source(store: Store, link: str) -> SourceItem | None:
