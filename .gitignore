@@ -1,0 +1,39 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.cache/
+.coverage
+
+# Local data
+data/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Keys
+.env
+.env.*
+!.env.example
+
+# Google token and credential files
+credentials*.json
+client_secret*.json
+service_account*.json
+token*.json
+token*.pickle
+
+# macOS
+.DS_Store
