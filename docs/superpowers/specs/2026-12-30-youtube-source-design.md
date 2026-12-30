@@ -65,7 +65,7 @@ YouTube's API policy says details must be refreshed or deleted within 30 days.
 ## Open risks
 
 - YouTube links in Gemini are a preview feature, and may change.
-- Google's docs do not show pieces or sound only with YouTube links. This is checked by hand on a short video.
+- Google's docs do not show pieces or sound only with YouTube links. Both worked by hand on 2026-12-30 with a short video, and the times counted from the start of the video. A video over 30 minutes has not been tried.
 - YouTube's API policy restricts other ways of reaching video content, and does not say if Gemini counts.
 
 ## Tests
