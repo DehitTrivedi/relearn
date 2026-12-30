@@ -212,3 +212,39 @@ def test_cut_off_answer_is_not_hidden(router, models):
     with pytest.raises(ModelError) as caught:
         router.ask("Hello")
     assert caught.value.partial == "Half an"
+
+
+SCHEMA = {"type": "object", "properties": {"a": {"type": "string"}}}
+
+
+def test_schema_asks_for_a_fixed_shape(router, models):
+    router.ask("Hello", schema=SCHEMA)
+    assert body(models)["response_format"] == {
+        "type": "json_schema",
+        "json_schema": {"name": "answer", "strict": True, "schema": SCHEMA},
+    }
+
+
+def test_schema_is_part_of_the_request(router, models):
+    router.ask("Hello")
+    router.ask("Hello", schema=SCHEMA)
+    assert router.ask("Hello", schema=SCHEMA).was_saved
+    assert len(models.requests) == 2
+
+
+@pytest.mark.parametrize("length", [10, 99_700, 100_000])
+def test_quote_is_the_amount_set_aside(router, models, store, length):
+    question = {"prompt": "x" * length, "system": "Be brief.", "max_tokens": 9, "schema": SCHEMA}
+    quoted = router.quote(**question)
+    assert models.requests == []
+    assert store.spent() == 0
+    models.answer = httpx.ReadTimeout("")
+    with pytest.raises(ModelError):
+        router.ask(**question)
+    assert quoted == store.spent() > 0
+
+
+def test_quote_of_a_saved_answer_is_nothing(router, models):
+    router.ask("Hello")
+    assert router.quote("Hello") == 0
+    assert router.quote("Hello", fresh=True) > 0

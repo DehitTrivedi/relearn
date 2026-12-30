@@ -79,21 +79,14 @@ class Router:
         model: str = DEFAULT_MODEL,
         max_tokens: int = MAX_OUTPUT_TOKENS,
         fresh: bool = False,
+        schema: dict[str, Any] | None = None,
     ) -> Answer:
-        """Give the saved answer if there is one, or else pay for one. `fresh` always pays."""
-        if model not in MODELS:
-            raise ModelError(f'No model is called "{model}" in config. Use one of: {", ".join(MODELS)}')
-        if max_tokens < 1:
-            raise ValueError("max_tokens must be at least 1")
-        chosen = MODELS[model]
-        messages = [{"role": "system", "content": system}] if system else []
-        body = {
-            "model": chosen.id,
-            "messages": [*messages, {"role": "user", "content": prompt}],
-            "max_tokens": max_tokens,
-            "reasoning": {"effort": REASONING_EFFORT},
-        }
-        key = hashlib.sha256(_encode(body)).hexdigest()
+        """Give the saved answer if there is one, or else pay for one. `fresh` always pays.
+
+        `schema` asks for JSON in that shape. The caller must still check the answer.
+        """
+        chosen, body = _body(prompt, system, model, max_tokens, schema)
+        key = _key(body)
         if not fresh and (text := self._store.saved(key)) is not None:
             return Answer(text, model, 0, True)
 
@@ -109,6 +102,22 @@ class Router:
         text = _read_text(data)
         self._store.save(key, chosen.id, text)
         return Answer(text, model, cost, False)
+
+    def quote(
+        self,
+        prompt: str,
+        *,
+        system: str = "",
+        model: str = DEFAULT_MODEL,
+        max_tokens: int = MAX_OUTPUT_TOKENS,
+        fresh: bool = False,
+        schema: dict[str, Any] | None = None,
+    ) -> int:
+        """The most that `ask` could cost now, in nanodollars. Sends nothing."""
+        chosen, body = _body(prompt, system, model, max_tokens, schema)
+        if not fresh and self._store.saved(_key(body)) is not None:
+            return 0
+        return most_cost(chosen, len(self._request(chosen, body).content), max_tokens)
 
     def _request(self, model: Model, body: dict[str, Any]) -> httpx.Request:
         # A key that cannot go in a header would show up in the error that httpx raises.
@@ -149,6 +158,30 @@ class Router:
         if not isinstance(data, dict):
             raise _unreadable()
         return data
+
+
+def _body(
+    prompt: str, system: str, model: str, max_tokens: int, schema: dict[str, Any] | None
+) -> tuple[Model, dict[str, Any]]:
+    if model not in MODELS:
+        raise ModelError(f'No model is called "{model}" in config. Use one of: {", ".join(MODELS)}')
+    if max_tokens < 1:
+        raise ValueError("max_tokens must be at least 1")
+    messages = [{"role": "system", "content": system}] if system else []
+    body: dict[str, Any] = {
+        "model": MODELS[model].id,
+        "messages": [*messages, {"role": "user", "content": prompt}],
+        "max_tokens": max_tokens,
+        "reasoning": {"effort": REASONING_EFFORT},
+    }
+    if schema:
+        shape = {"name": "answer", "strict": True, "schema": schema}
+        body["response_format"] = {"type": "json_schema", "json_schema": shape}
+    return MODELS[model], body
+
+
+def _key(body: dict[str, Any]) -> str:
+    return hashlib.sha256(_encode(body)).hexdigest()
 
 
 def _price(model: Model, size: int) -> Price:

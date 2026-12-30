@@ -42,6 +42,10 @@ DEFAULT_MODEL = "haiku"
 MAX_OUTPUT_TOKENS = 4000  # Thinking counts towards this too.
 REASONING_EFFORT = "low"
 
+# Finds and compares concepts.
+CONCEPT_MODEL = "haiku"
+CONCEPT_MAX_TOKENS = 8000
+
 # Writes transcripts of YouTube videos. It is called at Google directly, on the free tier,
 # so it is not in MODELS and does not count towards the monthly limit.
 TRANSCRIPT_MODEL = "gemini-helium"
