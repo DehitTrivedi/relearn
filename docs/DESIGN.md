@@ -1,6 +1,6 @@
 # Design
 
-This is the full design. Only the GitHub source, the papers source, web search, the page reader, the YouTube source, the model router and the local index are built so far. [PLAN.md](../PLAN.md) lists the rest.
+This is the full design. Only the GitHub source, the papers source, web search, the page reader, the YouTube source, the model router, concepts and the local index are built so far. [PLAN.md](../PLAN.md) lists the rest.
 
 ## What Relearn is
 
@@ -48,7 +48,9 @@ For each source, Relearn takes these steps:
 4. Check that it is the right size.
 5. Check the "needs" links for loops.
 
-Unsure cases go to the Inbox.
+Unsure cases are marked. Once the Inbox exists, they go there.
+
+The details are in the [concepts design](superpowers/specs/2026-12-30-concepts-design.md).
 
 ### Concept test
 

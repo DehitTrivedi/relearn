@@ -14,10 +14,11 @@ This is the first version. It can:
 - Search arXiv, Semantic Scholar and OpenAlex for papers. It also picks the papers that at least two of your saved repos link to. A paper found in several places is saved once. Only details and abstracts are saved, not PDFs.
 - Search the web with Exa, and read the pages it finds with Firecrawl. The original link is always kept.
 - Search YouTube, and make a transcript of the videos you choose.
+- Find the concepts in a saved source, each with a passage and its original link.
 - Show what is saved for a topic.
 - Ask a model a question through OpenRouter, within a monthly spending limit.
 
-What it finds is saved in a local file, `data/relearn.db`. Google Drive and concepts are not built yet. See [PLAN.md](PLAN.md).
+What it finds is saved in a local file, `data/relearn.db`. Google Drive is not built yet. See [PLAN.md](PLAN.md).
 
 ## Setup
 
@@ -107,6 +108,31 @@ Relearn shows the cost and the month's total. Asking the same thing again shows 
 The limit is $10 a month, in UTC time. Before each request, Relearn works out the most it could cost, and does not send it if that could pass the limit. The spending record is in `data/models.db` in the Relearn folder, wherever you run it from. If you delete that file, Relearn forgets what it has spent. A second copy of the repo keeps its own record, so set a limit on the OpenRouter key too.
 
 To change the limit or add a model, edit `MONTHLY_LIMIT_USD` or `MODELS` in `src/relearn/config.py`.
+
+## Find concepts
+
+```sh
+relearn concepts "https://distill.pub/2021/gnn-intro"
+relearn concepts "https://distill.pub/2021/gnn-intro" --yes
+```
+
+The first command shows how many requests it would send and the most they could cost, and sends nothing. The second one runs it. Copy the link from `relearn show`.
+
+A model suggests the concepts. Code then checks that each supporting passage is really in the source, and drops the concept if it is not. The model also compares each concept with the ones already saved. `relearn show` lists them with their passages and original links. For a video, the link opens at the right moment. Concepts that need a look are marked "Unsure", with the reason.
+
+## Test the concepts
+
+`labels/` has one file for each of 10 sources, with the concepts that a person listed by hand. The text of each source is in `data/label-texts/`, which is not in Git.
+
+```sh
+relearn concept-test
+relearn concept-test --yes
+relearn concept-test --score
+```
+
+The first command only shows the cost. The second runs the test on the 6 sources for tuning. Concepts that match no label by name are added to `labels/marks-tuning.txt`, where you mark each one. The third shows the scores, for free. Add `--twice` to the first two to check that a second run finds the same.
+
+`--final` uses the 4 sources kept aside, and always runs twice. Use it only once tuning is done, and never change prompts or settings because of what it shows. Each final run is noted in `labels/final-runs.txt`.
 
 ## Run the tests
 

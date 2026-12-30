@@ -1,11 +1,11 @@
 # Plan
 
-The first version has the GitHub source, the local index and two commands. Papers, the model router, web search, the page reader and YouTube have been added since. The rest is split into four sessions. Do them in order, because each one uses the one before it.
+The first version has the GitHub source, the local index and two commands. Papers, the model router, web search, the page reader, YouTube and concepts have been added since. The rest is split into four sessions. Do them in order, because each one uses the one before it.
 
 | Session | What it adds | Status |
 | --- | --- | --- |
 | [1. Sources](tasks/1-sources.md) | Web search, page reader, papers, YouTube, model router | Done |
-| [2. Concepts](tasks/2-concepts.md) | Pulling out concepts, and the concept test | Not started |
+| [2. Concepts](tasks/2-concepts.md) | Pulling out concepts, and the concept test | Built, concept test not run yet |
 | [3. Drive](tasks/3-drive.md) | Starter files, Inbox, sync, dry run | Not started |
 | [4. Daily run](tasks/4-daily-run.md) | Review list, Start here, schedule, status | Not started |
 
