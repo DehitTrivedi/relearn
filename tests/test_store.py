@@ -190,3 +190,27 @@ def test_page_never_replaces_another_kind(store):
     store.save(repo, "maths")
     assert store.save_page(page(), "physics") is False
     assert store.items("physics") == store.items("maths") == [repo]
+
+
+def test_page_keeps_its_title_when_a_new_one_is_missing(store):
+    store.save_page(page(title="Good title"), "maths")
+    store.save_page(page(title="https://example.com/a/"), "maths")
+    assert store.items("maths")[0].title == "Good title"
+
+
+def test_reading_does_not_undo_changes_made_meanwhile(store):
+    old = page()
+    store.save_page(old, "maths")
+    store.save_page(page("https://example.com/a?utm_source=z", title="New title"), "maths")
+    store.save_reading(old.model_copy(update={"text": "Body", "extra": old.extra | {"read_at": "now"}}), "maths")
+    [saved] = store.items("maths")
+    assert (saved.title, saved.text, saved.extra["read_at"]) == ("New title", "Body", "now")
+    assert saved.extra["pages"] == ["https://example.com/a/", "https://example.com/a?utm_source=z"]
+
+
+def test_reading_updates_old_notes(store):
+    first = page()
+    store.save_page(first, "maths")
+    for count in (1, 2):
+        store.save_reading(first.model_copy(update={"extra": first.extra | {"read_failures": count}}), "maths")
+    assert store.items("maths")[0].extra["read_failures"] == 2

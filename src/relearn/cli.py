@@ -165,20 +165,22 @@ def _web(topic: str, limit: int, db: Path, transport: httpx.BaseTransport | None
     if not key:
         _error("Set EXA_API_KEY in .env to search the web.")
         return 1
-    with web.make_client(transport) as client:
+    saved: dict[str, bool] = {}  # Each page saved in this run, and if it is new.
+    # The file is opened first, so a search is not paid for and then lost.
+    with web.make_client(transport) as client, Store(db) as store:
         exa = web.ExaSource(client, key)
         try:
             items = exa.search(topic, limit)
         except web.WebError as error:
             _error(str(error))
             return 1
-    saved: dict[str, bool] = {}  # Each page saved in this run, and if it is new.
-    with Store(db) as store:
         for item in items:
             is_new = store.save_page(item, topic)
             if item.id not in saved:
                 saved[item.id] = is_new
                 print(f"Saved {_clean(item.title)}")
+    if exa.left_out:
+        _error(f"Left out {exa.left_out} results that had no usable link.")
     new = sum(saved.values())
     cost = "Exa did not say what it cost." if exa.cost is None else f"Exa cost ${exa.cost:.4f}."
     print(f"{new} new, {len(saved) - new} updated. {cost}")
@@ -206,19 +208,23 @@ def _read(topic: str, limit: int, db: Path, transport: httpx.BaseTransport | Non
     done = failures = 0
     with web.make_client(transport) as client, Store(db) as store:
         reader = web.FirecrawlReader(client, key)
-        for item in unread[:limit]:
+        for old in unread[:limit]:
+            # Another run may have read it by now.
+            item = store.item(old.id) or old
+            if not web.can_read(item):
+                continue
             try:
                 result = reader.read(item)
             except web.PageError as error:
                 failures += 1
-                store.save(_failed_read(item, str(error)), topic)
+                store.save_reading(_failed_read(item, error), topic)
                 _error(f"Could not read {web.exact_link(item)}. {error}")
                 continue
             except web.WebError as error:
                 failures += 1
                 _error(str(error))
                 break
-            store.save(result, topic)
+            store.save_reading(result, topic)
             if reason := result.extra.get("unreadable"):
                 failures += 1
                 _error(f"Could not read {web.exact_link(item)}. Its link is kept, but {reason}.")
@@ -233,12 +239,14 @@ def _read_failures(item: SourceItem) -> int:
     return item.extra.get("read_failures", 0)
 
 
-def _failed_read(item: SourceItem, reason: str) -> SourceItem:
+def _failed_read(item: SourceItem, error: web.PageError) -> SourceItem:
     """Count a failed read, and give up on a page that keeps failing."""
     count = _read_failures(item) + 1
     notes: dict[str, object] = {"read_failures": count}
+    if error.final_url:
+        notes["final_url"] = error.final_url
     if count >= MAX_READ_FAILURES:
-        notes["unreadable"] = f"reading it failed {count} times. {reason}".rstrip(".")
+        notes["unreadable"] = f"reading it failed {count} times. {error}".rstrip(".")
     return item.model_copy(update={"extra": item.extra | notes})
 
 
@@ -303,6 +311,8 @@ def _describe(number: int, item: SourceItem) -> str:
         facts.append(f"license: {item.license or 'none found'}")
 
     lines = [f"{number}. {item.title}", web.exact_link(item) if item.kind == "page" else item.url]
+    if item.kind == "page":
+        lines += [f"Also found at: {link}" for link in extra.get("pages", [])[1:]]
     if extra.get("final_url"):
         lines.append(f"Moved to: {extra['final_url']}")
     if item.kind in ("paper", "page") and item.authors:

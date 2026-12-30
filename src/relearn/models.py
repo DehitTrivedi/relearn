@@ -24,7 +24,9 @@ def normalise_url(url: str) -> str:
         for key, value in parse_qsl(parts.query, keep_blank_values=True)
         if key not in TRACKING_PARAMS and not key.startswith("utm_")
     ]
-    return urlunsplit((scheme, host, parts.path.rstrip("/"), urlencode(query), ""))
+    # Most fragments point inside a page, but on some sites #/ and #! lead to other pages.
+    fragment = parts.fragment if parts.fragment.startswith(("/", "!")) else ""
+    return urlunsplit((scheme, host, parts.path.rstrip("/"), urlencode(query), fragment))
 
 
 def url_id(url: str) -> str:

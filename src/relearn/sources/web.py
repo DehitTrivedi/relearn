@@ -38,6 +38,11 @@ class WebError(Exception):
 class PageError(WebError):
     """Only this page failed, so other pages can still be read."""
 
+    def __init__(self, message: str, final_url: str | None = None) -> None:
+        super().__init__(message)
+        self.final_url = final_url
+        """Where the page had moved to, if it did."""
+
 
 def make_client(transport: httpx.BaseTransport | None = None) -> httpx.Client:
     # Redirects are not followed, so a key is never sent to another site.
@@ -74,6 +79,8 @@ class ExaSource:
         self._key = key
         self.cost: float | None = None
         """Dollars for the last search, if Exa said."""
+        self.left_out = 0
+        """Results of the last search that had no usable link."""
 
     def search(self, topic: str, limit: int) -> list[SourceItem]:
         body = {
@@ -99,17 +106,21 @@ class ExaSource:
         total = cost.get("total") if isinstance(cost, dict) else None
         self.cost = total if isinstance(total, int | float) else None
         # The search is already paid for, so a bad result is left out and the rest are kept.
-        return [item for item in map(self._read, results) if item]
+        items = [item for item in map(self._read, results) if item]
+        self.left_out = len(results) - len(items)
+        return items
 
     def _read(self, result: Any) -> SourceItem | None:
         try:
             link = result["url"].strip()
+            highlights = result.get("highlights")
+            parts = map(_tidy, highlights if isinstance(highlights, list) else [])
             return SourceItem(
                 source="exa",
                 kind="page",
                 title=_tidy(result.get("title")) or link,
                 url=link,
-                summary=_shorten(_tidy(" ".join(result.get("highlights") or []))),
+                summary=_shorten(" ".join(part for part in parts if part)),
                 authors=[author] if (author := _tidy(result.get("author"))) else [],
                 published=_date(result.get("publishedDate")),
                 extra={"pages": [link], "found_by": ["Exa search"]},
@@ -138,24 +149,28 @@ class FirecrawlReader:
         status = page.get("statusCode")
         if status not in NOT_CHARGED:
             self.credits += 2 if is_pdf else 1
+        final = page.get("url")
+        moved = _savable(final) if isinstance(final, str) and final and final != link else None
+        notes: dict[str, Any] = {"final_url": moved} if moved else {}
 
         # Firecrawl reports success even when the page itself failed.
         if status in GONE:
-            return _add(item, unreadable=f"the page is gone (status {status})")
-        if isinstance(status, int) and status != 304 and not 200 <= status < 300:
-            raise PageError(f"The page answered with status {status}.")
+            return _add(item, unreadable=f"the page is gone (status {status})", **notes)
+        if status is not None and not isinstance(status, int):
+            raise PageError("Firecrawl gave an answer that could not be read.", moved)
+        if status is not None and status != 304 and not 200 <= status < 300:
+            raise PageError(f"The page answered with status {status}.", moved)
         markdown = data.get("markdown")
         text = _savable(markdown).strip() if isinstance(markdown, str) else ""
         if not text:
-            return _add(item, unreadable="the page has no text")
+            return _add(item, unreadable="the page has no text", **notes)
 
-        notes: dict[str, Any] = {"read_at": datetime.now(UTC).isoformat()}
-        final = page.get("url")
-        if isinstance(final, str) and final and final != link:
-            notes["final_url"] = _savable(final)
+        notes["read_at"] = datetime.now(UTC).isoformat()
         if is_pdf and page.get("totalPages") != 1:
             notes["first_page_only"] = True
-        return _add(item, **notes).model_copy(update={"text": text, "links": extract_links(text)})
+        # Markdown may put a backslash before a mark such as _, which would cut a link short.
+        links = extract_links(re.sub(r"\\([!-/:-@\[-`{-~])", r"\1", text))
+        return _add(item, **notes).model_copy(update={"text": text, "links": links})
 
     def _scrape(self, link: str) -> dict[str, Any]:
         _check_key(self.name, self.key_name, self._key)
@@ -223,9 +238,9 @@ def _json(response: httpx.Response) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-def _date(value: str | None) -> datetime | None:
+def _date(value: Any) -> datetime | None:
     try:
-        date = datetime.fromisoformat(value or "")
+        date = datetime.fromisoformat(value if isinstance(value, str) else "")
     except ValueError:
         return None
     return date if date.tzinfo else date.replace(tzinfo=UTC)
@@ -236,8 +251,9 @@ def _savable(text: str) -> str:
     return text.encode("utf-8", "replace").decode()
 
 
-def _tidy(text: str | None) -> str:
-    return " ".join(_savable(text or "").split())
+def _tidy(text: Any) -> str:
+    """Tidy the text, or give nothing if it is missing or not text."""
+    return " ".join(_savable(text).split()) if isinstance(text, str) else ""
 
 
 def _shorten(text: str) -> str:

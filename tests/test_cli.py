@@ -1,3 +1,4 @@
+import sqlite3
 from pathlib import Path
 
 import httpx
@@ -373,3 +374,26 @@ def test_pdf_links_are_not_read(web, capsys):
     out = capsys.readouterr().out
     assert "https://example.com/paper.pdf" in out
     assert "Note: not read, because it is a PDF." in out
+
+
+def test_every_link_to_a_page_is_shown(web, capsys):
+    web.find(A)
+    main(["web", "graphs"], web.transport)
+    web.find(f"{A}#more")
+    main(["web", "graphs"], web.transport)
+    main(["show", "graphs"])
+    assert f"{A}\n   Also found at: {A}#more\n" in capsys.readouterr().out
+
+
+def test_pages_with_hash_routes_are_kept_apart(web, capsys):
+    web.find("https://example.com/#/1", "https://example.com/#/2")
+    main(["web", "graphs"], web.transport)
+    assert "2 new, 0 updated." in capsys.readouterr().out
+
+
+def test_search_is_not_paid_for_if_it_cannot_be_saved(web, tmp_path):
+    bad = tmp_path / "notes.txt"
+    bad.write_text("This is not a database. " * 50)
+    with pytest.raises(sqlite3.DatabaseError):
+        main(["web", "graphs", "--db", str(bad)], web.transport)
+    assert web.searches == []

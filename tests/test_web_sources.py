@@ -241,3 +241,33 @@ def test_broken_characters_can_be_saved():
     read = FirecrawlReader(Fake(answer).client, KEY).read(page())
     assert read.text == "a ? b"
     read.model_dump_json()
+
+
+def test_odd_details_do_not_lose_the_link():
+    odd = {"url": LINK, "title": 5, "author": ["Ann"], "publishedDate": 2026, "highlights": [None, "Yes"]}
+    exa = ExaSource(Fake(found(odd, {"title": "No link"})).client, KEY)
+    [item] = exa.search("graphs", 5)
+    assert (item.title, item.authors, item.published, item.summary) == (LINK, [], None, "Yes")
+    assert exa.left_out == 1
+
+
+def test_moved_page_that_is_gone_keeps_both_links():
+    moved = "https://new.example/x"
+    read = FirecrawlReader(Fake(scraped("", 404, url=moved)).client, KEY).read(page())
+    assert (exact_link(read), read.extra["final_url"]) == (LINK, moved)
+    with pytest.raises(PageError) as caught:
+        FirecrawlReader(Fake(scraped("", 500, url=moved)).client, KEY).read(page())
+    assert caught.value.final_url == moved
+
+
+def test_status_that_is_not_a_number_is_not_trusted():
+    with pytest.raises(PageError, match="could not be read"):
+        FirecrawlReader(Fake(scraped("Not found", "404")).client, KEY).read(page())
+
+
+def test_markdown_backslashes_do_not_cut_links_short():
+    link = "https://www.youtube.com/watch?v=ab_cdefghij"
+    text = f"[{link.replace('_', chr(92) + '_')}]({link})"
+    read = FirecrawlReader(Fake(scraped(text)).client, KEY).read(page())
+    assert [found.url for found in read.links] == [link]
+    assert read.text == text
