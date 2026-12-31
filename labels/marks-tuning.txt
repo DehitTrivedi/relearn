@@ -185,3 +185,48 @@ Message: What a neighbor sends to a node: essentially the neighbor's features or
 
 Order invariance of aggregation: Neighbors form a set with no natural order, so they must be combined in a way that gives the same result however they are shuffled, as an average does.
   mark: label: Permutation invariance
+
+Node attributes: Information such as scalars or embeddings stored at each node, for example node identity or number of neighbors.
+  mark: label: Node
+
+Edge attributes: Information such as scalars or embeddings stored at each edge, for example edge identity or weight.
+  mark: label: Edge
+
+GNN depth: The number of stacked GNN layers; with message passing, a node can incorporate information from nodes at most that many steps away.
+  mark: label: Receptive field
+
+Combining node and edge representations: Within a GNN layer, information from neighboring edges is incorporated with node information by pooling edge information, transforming it with an update function, and combining the two, for example via a linear mapping or concatenation.
+  mark: repeats: Message passing between nodes and edges
+
+Conditioning on multiple graph attributes: To condition a node embedding on neighboring nodes, connected edges, and global information, one can concatenate the embeddings, map them to the same space and add them, or apply a feature-wise modulation layer.
+  mark: drop
+
+Graph embeddings: The outputs of a GNN model right before prediction, representing the learned graph or component embeddings used for the final prediction.
+  mark: keep
+
+Matrix multiplication as graph traversal: Applying adjacency matrix multiplication repeatedly propagates information over greater distances; the k-th power of the adjacency matrix counts walks of length k between nodes.
+  mark: repeats: Walks in adjacency matrix powers
+
+Transformers as GNNs: Viewing a transformer as a GNN where elements such as tokens are nodes in a fully connected graph and attention assigns edge embeddings used to compute attention weights; the difference is the assumed connectivity pattern.
+  mark: keep
+
+Graph explanation: Building explanations for GNN predictions, such as extracting the most relevant subgraph for a task or assigning ranked importance values to graph parts.
+  mark: repeats: Graph explanations and attributions
+
+Expressiveness of message-passing GNNs: The limitation that standard message-passing GNNs cannot distinguish all non-isomorphic graphs, being at most as expressive as the Weisfeiler-Leman graph isomorphism test.
+  mark: repeats: Weisfeiler-Leman expressiveness limit
+
+graph representation of molecules and crystals: Molecules and crystal structures are modeled as graphs in which atoms are the nodes and chemical bonds or spatial proximity between atoms are the edges.
+  mark: drop
+
+Laplacian spectral analysis: Using the eigenvectors of the normalized Laplacian as node embeddings and its eigenvalues as frequencies, giving structural signals about a graph.
+  mark: repeats: Normalized Laplacian matrix
+
+PyG architecture: PyG is organized as a multi-layer framework with an engine, storage, operators, and GNN models, enabling both low-level and high-level GNN solutions.
+  mark: drop
+
+MessagePassing interface: The PyG interface through which all GNN layers are implemented. Custom layers subclass it, set an aggregation, implement a message function, and call propagate.
+  mark: label: GNN layer
+
+GNN model: A pre-defined model incorporating multiple message passing layers. Unlike simple stacking of GNN layers, such models may include pre-processing, additional learnable parameters, skip connections, or graph coarsening.
+  mark: drop

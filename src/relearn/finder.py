@@ -47,6 +47,8 @@ of people, papers, products, datasets or files. If the whole text is about one p
 do list that one.
 - A name in a list of methods, features or links is only mentioned, even with a short note or a \
 reference beside it. List it only if the text also explains how it works.
+- Leave out headings and groups that a page only uses to sort its items, when the idea behind \
+them is already covered by another concept.
 - Leave out background ideas that the text only uses to explain or to motivate its own subject, \
 even if it says in a sentence what they are. Ask if a person would come to this text to learn that idea.
 - Leave out facts about one method, such as its speed, its results or what data it was tried on. \
@@ -82,7 +84,10 @@ verdict says how the new concept compares with the saved ones and with the other
 says more about it. Two concepts with the same name are the same, unless they are about different things. \
 It is also the same if a learner who knows one would learn almost nothing new from the other: \
 for example, an idea and what is stored in it, an idea and what it is used for, an idea and one \
-tool's own version of it, or a general idea and the same idea in one setting
+tool's own version of it, or a general idea and the same idea in one setting. \
+It is not the same only because both are used together, or because one helps to explain the other. \
+A process and the part that carries it out are two ideas, and so are an idea and a different way \
+to calculate it or to look at it, if each could have its own quiz question. Use part of or related for those
 - part of: it is a smaller idea inside another concept
 - related: it is a separate idea that is close to another concept
 - new: it is a separate idea, and none of the others is close
