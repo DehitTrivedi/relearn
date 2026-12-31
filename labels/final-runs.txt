@@ -1,0 +1,2 @@
+2026-12-31 02:24:27 UTC: started with deepseek/deepseek-v4.1-flash-1214
+2026-12-31 02:24:27 UTC: Worth keeping 91%, Labels found 89%, Duplicates 0%, Same on a second run 83%
