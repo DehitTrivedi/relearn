@@ -1,0 +1,6 @@
+source: Transformers are Graph Neural Networks
+link: https://arxiv.org/abs/2506.22084
+use: kept aside
+---
+Transformers as GNNs: viewing Transformers as message-passing GNNs on fully connected graphs of tokens, where self-attention weighs token importance and positional encodings provide order hints
+Hardware lottery: the practical advantage Transformers have over sparse GNNs on modern hardware because they use dense matrix operations

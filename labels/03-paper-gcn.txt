@@ -1,0 +1,5 @@
+source: Semi-Supervised Classification with Graph Convolutional Networks
+link: https://arxiv.org/abs/1609.02907
+use: tuning
+---
+Graph convolutional network: a scalable CNN variant that operates directly on graphs, scales linearly with edges, and learns representations encoding both local structure and node features

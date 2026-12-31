@@ -1,0 +1,25 @@
+source: What is a Graph Neural Network | IBM
+link: https://www.ibm.com/think/topics/graph-neural-network
+use: kept aside
+---
+Graph neural network: a deep neural network architecture that models entities and their relationships using a graph-in, graph-out structure
+  also called: GNN
+Geometric deep learning: deep learning on non-Euclidean data, classified into graph-based, grid-based, group-based, and mesh-based learning
+Graph: a data structure defined as a set of nodes (entities) and edges (connections between them)
+Undirected graph: a graph where relationships are bidirectional and have no directionality
+Directed graph: a graph where edges point in a specific direction from one node to another
+Adjacency matrix: a matrix representation showing which vertices are connected and the direction of those edges
+Permutation invariance: the property that a graph representation produces the same result even if the node order changes
+Message passing: a mechanism where nodes exchange information with neighbors and aggregate it to update their own representations
+Graph-level task: predicting a property or class for an entire graph
+  also called: graph classification
+Node-level task: predicting the identity, role, or features of each node in a graph
+Edge-level task: predicting whether an edge exists between nodes or what its value is
+  also called: edge prediction, link prediction
+Graph convolutional network: a GNN variant for semi-supervised learning that scales linearly with edges and aggregates neighbor node features, but does not support edge features
+  also called: GCN
+Graph autoencoder: an unsupervised GNN that uses an encoder to create embeddings and a decoder to reconstruct the graph
+Graph attention network: a GNN that uses self-attention layers to assign different weights to different neighbors
+  also called: GAT
+Message passing neural network: a GNN architecture that supports edge representations and iteratively aggregates and updates node embeddings
+  also called: MPNN

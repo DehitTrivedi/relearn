@@ -1,0 +1,58 @@
+# Mark each concept that was found. Write one of these after "mark:".
+#   keep                   it is worth learning, but is not one of my labels
+#   drop                   it is not worth keeping
+#   label: <my label>      it is the same as this label of mine
+#   repeats: <concept>     it is the same as this other found concept, in this run or the other one
+# If it covers two labels, write both: label: One; label: Two
+# To correct a concept that was matched by its name, add it here in the same way.
+
+Graph-in, graph-out architecture: A GNN architecture that takes a graph as input with information in nodes, edges, and global context, and progressively transforms embeddings without changing the graph’s connectivity.
+  mark: keep
+
+Graph representation learning: A research area that extends GNNs to find a meaningful, potentially low-dimensional representation of nodes from the complex relations in a graph.
+  mark: keep
+
+Self-attention: Self-attention is the mechanism that captures the relative importance of all tokens with respect to one another.
+  mark: drop
+
+Positional encoding: Positional encodings provide hints about sequential ordering or structure.
+  mark: drop
+
+Transformers as set processing networks: Transformers are expressive set-processing networks that learn relationships among input elements without being constrained by a priori graphs.
+  mark: label: Transformers as GNNs
+
+Node: An entity in a graph, also called a vertex, which can hold information.
+  mark: keep
+
+Edge: A connection between nodes or vertices in a graph; edges can also hold information.
+  mark: keep
+
+Node-wise neural network: The simplest GNN baseline applies a neural network to each node independently from its node features, so it does not use the graph structure.
+  mark: keep
+
+Node (graph): An object or entity in a graph; nodes are connected to one another by edges.
+  mark: repeats: Node
+
+Edge (graph): A connection between two nodes in a graph; each edge is a pair of two vertices.
+  mark: repeats: Edge
+
+Graph embeddings: Vector representations of nodes or vertices that a GNN progressively transforms to learn node types and locations, and edge types and locations.
+  mark: keep
+
+Fully connected graph of tokens: In the GNN view, tokens are nodes of a graph where every token is connected to every other token, allowing message passing among all tokens.
+  mark: label: Transformers as GNNs
+
+Transformers as expressive set processing networks: Transformers can be seen as set-processing networks that learn relationships among input elements without being constrained by an a priori graph.
+  mark: repeats: Transformers as set processing networks
+
+Dense matrix implementation of Transformers: Transformers are implemented with dense matrix operations, which are significantly more efficient on modern hardware than sparse message passing.
+  mark: repeats: Hardware lottery perspective
+
+Hardware lottery perspective: The perspective that Transformers are GNNs currently winning the hardware lottery.
+  mark: label: Hardware lottery
+
+Neighborhood aggregation: Combining the messages from a node's neighbors into one value; common choices are sum, mean, or max.
+  mark: keep
+
+Multi-hop information: Information from nodes more than one edge away, captured in a GNN by stacking multiple message-passing layers.
+  mark: keep

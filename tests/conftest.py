@@ -190,6 +190,71 @@ def models():
     return FakeModels()
 
 
+def concept(name, passage, meaning="A meaning", other_names=(), needs=()):
+    """A concept in the shape that the finding request asks for."""
+    return {
+        "name": name,
+        "other_names": list(other_names),
+        "meaning": meaning,
+        "passage": passage,
+        "needs": list(needs),
+    }
+
+
+def verdict(new, is_what="new", other="", size="right"):
+    """An answer in the shape that the comparing request asks for."""
+    return {"concept": new, "verdict": is_what, "other": other, "size": size}
+
+
+class FakeConcepts(FakeModels):
+    """Finds the concepts it is given, one list for each request, and compares them.
+
+    Without a list of verdicts, every concept is new and the right size.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.found = []
+        self.verdicts = []
+        self.cost = 0.0004
+
+    def sent(self, kind):
+        """The prompts sent to find ("concepts") or compare ("answers")."""
+        bodies = [json.loads(request.content) for request in self.requests]
+        return [b["messages"][-1]["content"] for b in bodies if kind in self._shape(b)]
+
+    @staticmethod
+    def _shape(body):
+        return body["response_format"]["json_schema"]["schema"]["properties"]
+
+    @staticmethod
+    def _by_label(verdicts):
+        if not isinstance(verdicts, list):
+            return verdicts
+        answers = {}
+        for n, given in enumerate(verdicts, start=1):
+            is_whole = isinstance(given, dict)
+            answers[given["concept"] if is_whole else f"N{n}"] = given
+        return answers
+
+    def handle(self, request):
+        self.requests.append(request)
+        if "concepts" in self._shape(json.loads(request.content)):
+            answer = {"concepts": self.found.pop(0) if self.found else []}
+        elif self.verdicts:
+            answer = {"answers": self._by_label(self.verdicts.pop(0))}
+        else:
+            answer = {"answers": self._by_label([verdict(f"N{n}") for n in range(1, 50)])}
+        if isinstance(next(iter(answer.values())), httpx.Response):
+            return next(iter(answer.values()))
+        return completion(json.dumps(answer), self.cost)
+
+
+@pytest.fixture
+def finder_model():
+    return FakeConcepts()
+
+
 def scraped(markdown="# Hello", status=200, **metadata):
     """An answer in the shape that Firecrawl gives."""
     data = {"markdown": markdown, "metadata": {"statusCode": status} | metadata}

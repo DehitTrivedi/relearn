@@ -1,10 +1,11 @@
+import hashlib
 import json
 
 import httpx
 import pytest
 from conftest import completion
 
-from relearn.config import MODELS
+from relearn.config import MODELS, REASONING_EFFORT
 from relearn.model_store import NANO, ModelStore, OverLimitError
 from relearn.router import ModelError, Router, most_cost
 
@@ -212,3 +213,84 @@ def test_cut_off_answer_is_not_hidden(router, models):
     with pytest.raises(ModelError) as caught:
         router.ask("Hello")
     assert caught.value.partial == "Half an"
+
+
+SCHEMA = {"type": "object", "properties": {"a": {"type": "string"}}}
+
+
+def test_schema_asks_for_a_fixed_shape(router, models):
+    models.answer = completion("{}")
+    router.ask("Hello", schema=SCHEMA)
+    assert body(models)["response_format"] == {
+        "type": "json_schema",
+        "json_schema": {"name": "answer", "strict": True, "schema": SCHEMA},
+    }
+
+
+def test_schema_is_part_of_the_request(router, models):
+    models.answer = completion("{}")
+    router.ask("Hello")
+    router.ask("Hello", schema=SCHEMA)
+    assert router.ask("Hello", schema=SCHEMA).was_saved
+    assert len(models.requests) == 2
+
+
+@pytest.mark.parametrize("length", [10, 99_700, 100_000])
+def test_quote_is_the_amount_set_aside(router, models, store, length):
+    question = {"prompt": "x" * length, "system": "Be brief.", "max_tokens": 9, "schema": SCHEMA}
+    quoted = router.quote(**question)
+    assert models.requests == []
+    assert store.spent() == 0
+    models.answer = httpx.ReadTimeout("")
+    with pytest.raises(ModelError):
+        router.ask(**question)
+    assert quoted == store.spent() > 0
+
+
+def test_quote_of_a_saved_answer_is_nothing(router, models):
+    router.ask("Hello")
+    assert router.quote("Hello") == 0
+    assert router.quote("Hello", fresh=True) > 0
+
+
+def test_answer_that_is_not_json_is_not_saved(router, models):
+    models.answer = completion("Sorry, no.")
+    with pytest.raises(ModelError, match="fixed shape"):
+        router.ask("Hello", schema=SCHEMA)
+    models.answer = completion('{"a": "b"}')
+    assert not router.ask("Hello", schema=SCHEMA).was_saved
+    assert router.ask("Hello", schema=SCHEMA).was_saved
+
+
+def test_answer_without_the_parts_asked_for_is_not_saved(router, models):
+    models.answer = completion('{"b": 1}')
+    for _ in range(2):
+        with pytest.raises(ModelError, match="fixed shape"):
+            router.ask("Hello", schema=SCHEMA | {"required": ["a"]})
+    assert len(models.requests) == 2
+
+
+def test_shape_is_sent_in_the_order_it_was_written(router, models):
+    # The model writes its answer in this order.
+    fields = {name: {"type": "string"} for name in ("name", "meaning", "answer")}
+    shape = {"type": "object", "properties": fields, "required": []}
+    models.answer = completion("{}")
+    router.ask("Hello", schema=shape)
+    sent = json.loads(models.requests[0].content)["response_format"]["json_schema"]["schema"]
+    assert list(sent["properties"]) == ["name", "meaning", "answer"]
+    other = shape | {"properties": dict(reversed(fields.items()))}
+    assert not router.ask("Hello", schema=other).was_saved
+
+
+def test_answers_saved_without_a_shape_are_still_found(router, models):
+    # These keys were made with sorted names, and a new key would mean paying again.
+    body = {
+        "model": MODELS["haiku"].id,
+        "messages": [{"role": "user", "content": "Hello"}],
+        "max_tokens": 9,
+        "reasoning": {"effort": REASONING_EFFORT},
+    }
+    old = hashlib.sha256(json.dumps(body, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+    router._store.save(old, MODELS["haiku"].id, "Saved before")
+    assert router.ask("Hello", model="haiku", max_tokens=9).text == "Saved before"
+    assert models.requests == []

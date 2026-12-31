@@ -1,0 +1,11 @@
+source: Message Passing: How Graph Neural Networks Actually Work
+link: https://www.youtube.com/watch?v=1DmNdMUbDkg
+use: tuning
+---
+Graph: a structure made of entities (nodes) and connections (edges) where the connections themselves carry information
+Node: an entity in a graph that carries its own features
+Edge: an explicit connection between two nodes
+Message passing: the core GNN mechanism where each node gathers transformed features from its neighbors, aggregates them, and updates its own representation
+Aggregation: combining neighbor messages in an order-independent way, such as averaging, into a single neighborhood summary
+Update step: combining a node's own embedding with its neighborhood summary and passing it through a learned weight matrix and non-linearity
+Receptive field: the range of nodes a node can gather information from, expanding to K hops away after stacking K GNN layers

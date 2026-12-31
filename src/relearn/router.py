@@ -46,6 +46,10 @@ class ModelError(Exception):
         """The start of an answer that was cut off."""
 
 
+class CutOffError(ModelError):
+    """The answer reached the output limit. It was paid for, but another one may be shorter."""
+
+
 @dataclass(frozen=True)
 class Answer:
     text: str
@@ -79,21 +83,14 @@ class Router:
         model: str = DEFAULT_MODEL,
         max_tokens: int = MAX_OUTPUT_TOKENS,
         fresh: bool = False,
+        schema: dict[str, Any] | None = None,
     ) -> Answer:
-        """Give the saved answer if there is one, or else pay for one. `fresh` always pays."""
-        if model not in MODELS:
-            raise ModelError(f'No model is called "{model}" in config. Use one of: {", ".join(MODELS)}')
-        if max_tokens < 1:
-            raise ValueError("max_tokens must be at least 1")
-        chosen = MODELS[model]
-        messages = [{"role": "system", "content": system}] if system else []
-        body = {
-            "model": chosen.id,
-            "messages": [*messages, {"role": "user", "content": prompt}],
-            "max_tokens": max_tokens,
-            "reasoning": {"effort": REASONING_EFFORT},
-        }
-        key = hashlib.sha256(_encode(body)).hexdigest()
+        """Give the saved answer if there is one, or else pay for one. `fresh` always pays.
+
+        `schema` asks for JSON in that shape. The caller must still check the answer.
+        """
+        chosen, body = _body(prompt, system, model, max_tokens, schema)
+        key = _key(body)
         if not fresh and (text := self._store.saved(key)) is not None:
             return Answer(text, model, 0, True)
 
@@ -107,8 +104,26 @@ class Router:
             cost = most
         self._store.settle(call, cost)
         text = _read_text(data)
+        if schema and not _fits(text, schema):
+            raise ModelError("The model did not answer in the fixed shape that was asked for.")
         self._store.save(key, chosen.id, text)
         return Answer(text, model, cost, False)
+
+    def quote(
+        self,
+        prompt: str,
+        *,
+        system: str = "",
+        model: str = DEFAULT_MODEL,
+        max_tokens: int = MAX_OUTPUT_TOKENS,
+        fresh: bool = False,
+        schema: dict[str, Any] | None = None,
+    ) -> int:
+        """The most that `ask` could cost now, in nanodollars. Sends nothing."""
+        chosen, body = _body(prompt, system, model, max_tokens, schema)
+        if not fresh and self._store.saved(_key(body)) is not None:
+            return 0
+        return most_cost(chosen, len(self._request(chosen, body).content), max_tokens)
 
     def _request(self, model: Model, body: dict[str, Any]) -> httpx.Request:
         # A key that cannot go in a header would show up in the error that httpx raises.
@@ -151,6 +166,30 @@ class Router:
         return data
 
 
+def _body(
+    prompt: str, system: str, model: str, max_tokens: int, schema: dict[str, Any] | None
+) -> tuple[Model, dict[str, Any]]:
+    if model not in MODELS:
+        raise ModelError(f'No model is called "{model}" in config. Use one of: {", ".join(MODELS)}')
+    if max_tokens < 1:
+        raise ValueError("max_tokens must be at least 1")
+    messages = [{"role": "system", "content": system}] if system else []
+    body: dict[str, Any] = {
+        "model": MODELS[model].id,
+        "messages": [*messages, {"role": "user", "content": prompt}],
+        "max_tokens": max_tokens,
+        "reasoning": {"effort": REASONING_EFFORT},
+    }
+    if schema:
+        shape = {"name": "answer", "strict": True, "schema": schema}
+        body["response_format"] = {"type": "json_schema", "json_schema": shape}
+    return MODELS[model], body
+
+
+def _key(body: dict[str, Any]) -> str:
+    return hashlib.sha256(_encode(body)).hexdigest()
+
+
 def _price(model: Model, size: int) -> Price:
     if model.long_price and model.long_from is not None and size >= model.long_from:
         return model.long_price
@@ -167,7 +206,9 @@ def _with_price(body: dict[str, Any], price: Price) -> bytes:
 
 
 def _encode(body: dict[str, Any]) -> bytes:
-    return json.dumps(body, ensure_ascii=False, sort_keys=True).encode("utf-8", "replace")
+    # A model fills in a shape in the order it is written, so that order must be kept.
+    is_sorted = "response_format" not in body
+    return json.dumps(body, ensure_ascii=False, sort_keys=is_sorted).encode("utf-8", "replace")
 
 
 def _nano(dollars: Decimal) -> int:
@@ -193,12 +234,21 @@ def _read_text(data: dict[str, Any]) -> str:
         raise _unreadable() from error
     text = text.encode("utf-8", "replace").decode() if isinstance(text, str) else ""
     if reason == "length":
-        raise ModelError("The answer was cut off at the output limit, so it was not saved.", text)
+        raise CutOffError("The answer was cut off at the output limit, so it was not saved.", text)
     if reason != "stop":
         raise ModelError(f"The model stopped early ({reason}).")
     if not text.strip():
         raise ModelError("The model gave no answer.")
     return text
+
+
+def _fits(text: str, schema: dict[str, Any]) -> bool:
+    """A quick check, so that a useless answer is not saved. The caller checks the rest."""
+    try:
+        answer = json.loads(text)
+    except ValueError:
+        return False
+    return isinstance(answer, dict) and all(name in answer for name in schema.get("required", []))
 
 
 def _unreadable() -> ModelError:

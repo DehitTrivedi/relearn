@@ -1,11 +1,14 @@
 """Local SQLite index of what has been found."""
 
+import hashlib
+import json
 import sqlite3
 from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from relearn.concepts import Concept, ConceptList, Support
 from relearn.models import SourceItem
 from relearn.papers import arxiv_key, combine, same_first_author, title_key
 
@@ -29,6 +32,33 @@ CREATE TABLE IF NOT EXISTS paper_keys (
     key TEXT NOT NULL,
     item_id TEXT NOT NULL REFERENCES items(id),
     PRIMARY KEY (key, item_id)
+);
+CREATE TABLE IF NOT EXISTS concepts (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    data TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS concept_passages (
+    position INTEGER PRIMARY KEY,
+    concept_id INTEGER NOT NULL REFERENCES concepts(id),
+    item_id TEXT NOT NULL REFERENCES items(id),
+    passage TEXT NOT NULL,
+    seconds INTEGER,
+    is_transcript INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS concept_links (
+    kind TEXT NOT NULL,
+    from_id INTEGER NOT NULL REFERENCES concepts(id),
+    to_id INTEGER NOT NULL REFERENCES concepts(id),
+    PRIMARY KEY (kind, from_id, to_id)
+);
+CREATE TABLE IF NOT EXISTS concept_reads (
+    item_id TEXT PRIMARY KEY REFERENCES items(id),
+    text_hash TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS concept_state (
+    name TEXT PRIMARY KEY,
+    value INTEGER NOT NULL
 );
 """
 
@@ -212,11 +242,13 @@ class Store:
         return [SourceItem.model_validate_json(data) for (data,) in rows]
 
     def _replace(self, old: str, new: str) -> None:
-        for table in ("topic_items", "paper_keys"):
+        for table in ("topic_items", "paper_keys", "concept_passages", "concept_reads"):
             # Rows that the new ID already has are left behind, then removed.
             self._db.execute(f"UPDATE OR IGNORE {table} SET item_id = ? WHERE item_id = ?", (new, old))
             self._db.execute(f"DELETE FROM {table} WHERE item_id = ?", (old,))
         self._db.execute("DELETE FROM items WHERE id = ?", (old,))
+        # A run that is finding concepts now still has the old ID, so it must not save.
+        self._set_state("version", self._state("version", 0) + 1)
 
     def _write(self, item: SourceItem, topic: str | None) -> None:
         """Save an item, and add it to a topic if one is given."""
@@ -247,6 +279,71 @@ class Store:
             (clean_topic(topic), item.id),
         )
 
+    def concepts(self) -> ConceptList:
+        """Every saved concept, whatever its topic."""
+        found = ConceptList()
+        self._db.execute("BEGIN")  # So another run cannot save between these reads.
+        try:
+            found.version = self._state("version", 0)
+            found.next_id = self._state("next_id", 1)
+            for number, name, data in self._db.execute("SELECT id, name, data FROM concepts ORDER BY id"):
+                found.concepts[number] = Concept(number, name, **json.loads(data))
+            for number, item_id, passage, seconds, is_transcript in self._db.execute(
+                "SELECT concept_id, item_id, passage, seconds, is_transcript "
+                "FROM concept_passages ORDER BY position"
+            ):
+                support = Support(item_id, passage, seconds, bool(is_transcript))
+                found.concepts[number].supports.append(support)
+            found.links = set(self._db.execute("SELECT kind, from_id, to_id FROM concept_links"))
+        finally:
+            self._db.execute("COMMIT")
+        return found
+
+    def save_concepts(self, concepts: ConceptList, item: SourceItem) -> bool:
+        """Save the whole list, and note that this item's text is done.
+
+        Return False, and save nothing, if the saved list has changed since it was read.
+        """
+        concepts.drop_unsupported()
+        with self._db:
+            self._db.execute("BEGIN IMMEDIATE")
+            if self._state("version", 0) != concepts.version:
+                return False
+            for table in ("concept_links", "concept_passages", "concepts"):
+                self._db.execute(f"DELETE FROM {table}")
+            for concept in concepts.concepts.values():
+                names = ("meaning", "other_names", "reasons", "wanted")
+                data = json.dumps({name: getattr(concept, name) for name in names}, ensure_ascii=False)
+                self._db.execute("INSERT INTO concepts VALUES (?, ?, ?)", (concept.id, concept.name, data))
+                self._db.executemany(
+                    "INSERT INTO concept_passages (concept_id, item_id, passage, seconds, is_transcript) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    [
+                        (concept.id, s.item_id, s.passage, s.seconds, s.is_transcript)
+                        for s in concept.supports
+                    ],
+                )
+            self._db.executemany("INSERT INTO concept_links VALUES (?, ?, ?)", sorted(concepts.links))
+            self._db.execute(
+                "INSERT OR REPLACE INTO concept_reads VALUES (?, ?)", (item.id, _text_hash(item))
+            )
+            self._set_state("next_id", concepts.next_id)
+            concepts.version += 1
+            self._set_state("version", concepts.version)
+        return True
+
+    def is_done(self, item: SourceItem) -> bool:
+        """If concepts were found in this item's text as it is now."""
+        query = "SELECT 1 FROM concept_reads WHERE item_id = ? AND text_hash = ?"
+        return self._db.execute(query, (item.id, _text_hash(item))).fetchone() is not None
+
+    def _state(self, name: str, default: int) -> int:
+        row = self._db.execute("SELECT value FROM concept_state WHERE name = ?", (name,)).fetchone()
+        return row[0] if row else default
+
+    def _set_state(self, name: str, value: int) -> None:
+        self._db.execute("INSERT OR REPLACE INTO concept_state VALUES (?, ?)", (name, value))
+
     def most_linked(self, topic: str, limit: int) -> list[str]:
         """arXiv IDs that at least two saved repos for a topic link to, most linked first."""
         counts: Counter[str] = Counter()
@@ -269,6 +366,10 @@ class Store:
 
     def topics(self) -> list[str]:
         return [t for (t,) in self._db.execute("SELECT DISTINCT topic FROM topic_items ORDER BY topic")]
+
+
+def _text_hash(item: SourceItem) -> str:
+    return hashlib.sha256(item.text.encode("utf-8", "replace")).hexdigest()
 
 
 def _arxiv_ids(item: SourceItem) -> set[str]:

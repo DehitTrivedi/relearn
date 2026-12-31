@@ -37,10 +37,17 @@ MODELS = {
         "anthropic/claude-haiku-5.5", Price(0.1, 0.5), long_price=Price(0.5, 2.5), long_from=100_000
     ),
     "sonnet": Model("anthropic/claude-sonnet-5.6", Price(2, 10)),
+    "deepseek-pro": Model("deepseek/deepseek-v4-pro-0813", Price(1.32, 3.96)),
+    "deepseek": Model("deepseek/deepseek-v4.1-flash-1214", Price(0.15, 0.6)),
 }
 DEFAULT_MODEL = "haiku"
 MAX_OUTPUT_TOKENS = 4000  # Thinking counts towards this too.
 REASONING_EFFORT = "low"
+
+# Finds and compares concepts.
+CONCEPT_MODEL = "deepseek"
+CONCEPT_MODELS = ("deepseek", "sonnet")  # The ones that --model can choose.
+CONCEPT_MAX_TOKENS = 16_000  # Some models think for a long time first.
 
 # Writes transcripts of YouTube videos. It is called at Google directly, on the free tier,
 # so it is not in MODELS and does not count towards the monthly limit.

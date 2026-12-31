@@ -1,0 +1,34 @@
+source: A Gentle Introduction to Graph Neural Networks
+link: https://distill.pub/2021/gnn-intro
+use: tuning
+---
+Graph: a data structure representing a collection of entities (nodes) and the relations (edges) between them
+Node: an entity in a graph that can store attributes or embeddings
+  also called: vertex
+Edge: a connection between two nodes that can store attributes, embeddings, and direction
+  also called: link
+Directed edge: an edge with a source and destination node where information flows one way
+Undirected edge: an edge with no source or destination where information flows in both directions
+Adjacency matrix: an N-by-N grid that records which pairs of nodes share an edge
+Node degree: the number of edges connected to a node
+Graph-level task: predicting a single property for an entire graph
+Node-level task: predicting the identity or role of each individual node in a graph
+Edge-level task: predicting the presence or property of edges between nodes
+  also called: edge prediction
+Permutation invariance: the property that reordering node indices does not change the underlying graph or the model's output
+Adjacency list: a memory-efficient way to store sparse graphs by listing only existing edges as node-index pairs
+Graph neural network: an optimizable transformation on node, edge, and global attributes that preserves permutation invariance
+  also called: GNN
+Pooling: gathering embeddings from a set of graph elements and aggregating them into a single vector
+Message passing: updating each node or edge by gathering neighbor embeddings, aggregating them, and passing them through a learned update function
+Master node: a global context vector connected to all nodes and edges so distant parts of a graph can exchange information
+  also called: global representation, context vector
+Multigraph: a graph where a pair of nodes can share multiple types of edges
+Nested graph: a hierarchical graph where a node itself represents another graph
+  also called: hypernode graph
+Hypergraph: a graph where a single edge can connect more than two nodes
+Graph sampling: selecting representative subgraphs from a large graph so a GNN can be trained in mini-batches
+Inductive bias: building assumptions about data symmetries or regularities into a model's architecture
+Graph dual: a transformed graph where edges become nodes and nodes become edges, turning edge prediction into node prediction
+Graph attention network: a GNN that uses a learned scoring function to assign different importance weights to each neighbor during aggregation
+  also called: GAT
