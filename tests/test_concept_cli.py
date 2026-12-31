@@ -1,3 +1,5 @@
+import json
+import re
 from pathlib import Path
 
 import httpx
@@ -5,7 +7,7 @@ import pytest
 from conftest import concept
 
 from relearn.cli import main
-from relearn.config import CONCEPT_MODEL, MODELS
+from relearn.config import CONCEPT_MODEL, CONCEPT_MODELS, MODELS
 from relearn.model_store import NANO, ModelStore
 from relearn.models import SourceItem
 from relearn.store import Store
@@ -60,6 +62,41 @@ def test_cost_is_shown_and_nothing_is_sent(finder_model, capsys):
     assert "This month: $0.0000 of $10.00." in out
     assert "Nothing was sent. Add --yes to run it." in out
     assert finder_model.requests == []
+
+
+def sent_models(finder_model):
+    return {json.loads(request.content)["model"] for request in finder_model.requests}
+
+
+@pytest.mark.parametrize("name", CONCEPT_MODELS)
+def test_model_can_be_chosen(finder_model, capsys, name):
+    save()
+    finder_model.found = [[concept("Yeast", YEAST)]]
+    assert main(["concepts", LINK, "--model", name], finder_model.transport) == 0
+    assert f"requests to {MODELS[name].id}," in capsys.readouterr().out
+    assert main(["concepts", LINK, "--model", name, "--yes"], finder_model.transport) == 0
+    assert sent_models(finder_model) == {MODELS[name].id}
+
+
+def test_cost_shown_is_for_the_chosen_model(finder_model, capsys):
+    save()
+    shown = []
+    for name in ("deepseek", "sonnet"):
+        main(["concepts", LINK, "--model", name], finder_model.transport)
+        shown.append(float(re.search(r"at most \$(\d+\.\d+)", capsys.readouterr().out)[1]))
+    assert shown[1] > 10 * shown[0]
+
+
+def test_preview_names_the_other_models(finder_model, capsys):
+    save()
+    main(["concepts", LINK], finder_model.transport)
+    assert "To use another model, add --model sonnet." in capsys.readouterr().out
+
+
+def test_other_models_are_refused(finder_model, capsys):
+    with pytest.raises(SystemExit):
+        main(["concepts", LINK, "--model", "haiku"], finder_model.transport)
+    assert "--model" in capsys.readouterr().err
 
 
 def test_concepts_are_saved(finder_model, capsys):
@@ -266,6 +303,13 @@ def test_twice_adds_a_second_fresh_run(finder_model, labelled, capsys):
     assert main(["concept-test", "--twice", "--yes"], finder_model.transport) == 0
     assert len(finder_model.sent("concepts")) == 4
     assert "Same on a second run: 50%, target" in " ".join(capsys.readouterr().out.split())
+
+
+def test_concept_test_with_a_chosen_model(finder_model, labelled, capsys):
+    main(["concept-test", "--model", "sonnet", "--yes"], finder_model.transport)
+    assert sent_models(finder_model) == {MODELS["sonnet"].id}
+    saved = json.loads(Path("data/concept-test/tuning.json").read_text(encoding="utf-8"))
+    assert saved["model"] == MODELS["sonnet"].id
 
 
 def test_final(finder_model, labelled, capsys):

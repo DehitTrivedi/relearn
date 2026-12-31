@@ -15,6 +15,7 @@ from relearn import concept_test, transcripts
 from relearn.concepts import Concept, ConceptList, Support
 from relearn.config import (
     CONCEPT_MODEL,
+    CONCEPT_MODELS,
     DEFAULT_DB,
     DEFAULT_MODEL,
     DEFAULT_MODEL_DB,
@@ -82,7 +83,7 @@ def main(argv: Sequence[str] | None = None, transport: httpx.BaseTransport | Non
         return _ask(args.question, args.model, args.fresh, transport)
     if args.command == "concepts":
         try:
-            return _concepts(args.link, args.yes, args.db, transport)
+            return _concepts(args.link, args.model, args.yes, args.db, transport)
         except concept_test.LabelError as error:
             _error(str(error))
             return 1
@@ -91,7 +92,7 @@ def main(argv: Sequence[str] | None = None, transport: httpx.BaseTransport | Non
         try:
             if args.score:
                 return _score_test(use)
-            return _concept_test(use, args.twice or args.final, args.yes, transport)
+            return _concept_test(use, args.model, args.twice or args.final, args.yes, transport)
         except concept_test.LabelError as error:
             _error(str(error))
             return 1
@@ -124,13 +125,15 @@ def _parser() -> argparse.ArgumentParser:
         "transcript", parents=[saved], help="make a transcript of a saved YouTube video"
     )
     transcript.add_argument("link", type=_topic, help="the video's link, as relearn show gives it")
+    chosen = argparse.ArgumentParser(add_help=False)
+    chosen.add_argument("--model", choices=CONCEPT_MODELS, default=CONCEPT_MODEL, help="default: %(default)s")
     concepts = commands.add_parser(
-        "concepts", parents=[saved], help="find the concepts in a saved source (costs money)"
+        "concepts", parents=[saved, chosen], help="find the concepts in a saved source (costs money)"
     )
     concepts.add_argument("link", type=_topic, help="the source's link, as relearn show gives it")
     concepts.add_argument("--yes", action="store_true", help="run it, after seeing what it could cost")
     test = commands.add_parser(
-        "concept-test", help="score found concepts against the hand-written labels (costs money)"
+        "concept-test", parents=[chosen], help="score found concepts against the hand-written labels (costs money)"
     )
     test.add_argument(
         "--final", action="store_true", help="use the sources kept aside, twice. Only once tuning is done"
@@ -447,7 +450,7 @@ def _ask(question: str, model: str, fresh: bool, transport: httpx.BaseTransport 
     return 0
 
 
-def _concepts(link: str, yes: bool, db: Path, transport: httpx.BaseTransport | None) -> int:
+def _concepts(link: str, model: str, yes: bool, db: Path, transport: httpx.BaseTransport | None) -> int:
     key = openrouter_key()
     if not key:
         _error("Set OPENROUTER_API_KEY in .env to find concepts.")
@@ -482,15 +485,15 @@ def _concepts(link: str, yes: bool, db: Path, transport: httpx.BaseTransport | N
             return 1
 
         router = Router(client, key, models)
-        planned = plan(router, [(item.title, prepared, is_transcript)], fresh=False)
+        planned = plan(router, [(item.title, prepared, is_transcript)], fresh=False, model=model)
         print(_clean(item.title))
-        _print_plan(planned, models)
+        _print_plan(planned, model, models)
         if not yes:
-            print("Nothing was sent. Add --yes to run it.")
+            _print_not_sent(model)
             return 0
         concepts = store.concepts()
         concepts.start_again(item.id)
-        budget = Budget(router, planned.most)
+        budget = Budget(router, planned.most, model)
         try:
             report = find_concepts(budget, concepts, item.id, item.title, prepared, is_transcript)
         except (BudgetError, ModelError, OverLimitError) as error:
@@ -505,7 +508,9 @@ def _concepts(link: str, yes: bool, db: Path, transport: httpx.BaseTransport | N
     return 0
 
 
-def _concept_test(use: str, twice: bool, yes: bool, transport: httpx.BaseTransport | None) -> int:
+def _concept_test(
+    use: str, model: str, twice: bool, yes: bool, transport: httpx.BaseTransport | None
+) -> int:
     files = _labels(use)
     texts = []
     for file in files:
@@ -526,7 +531,7 @@ def _concept_test(use: str, twice: bool, yes: bool, transport: httpx.BaseTranspo
     limit = MONTHLY_LIMIT_USD * NANO
     with httpx.Client(transport=transport) as client, ModelStore(DEFAULT_MODEL_DB, limit) as models:
         router = Router(client, key, models)
-        plans = [plan(router, texts, fresh) for fresh in fresh_runs]
+        plans = [plan(router, texts, fresh, model) for fresh in fresh_runs]
         planned = Plan(sum(p.requests for p in plans), sum(p.most for p in plans))
         for file in files:
             count = len(file.labels)
@@ -535,16 +540,16 @@ def _concept_test(use: str, twice: bool, yes: bool, transport: httpx.BaseTranspo
         if is_final and (before := _final_log().count(FINAL_STARTED)):
             was = "1 final run has" if before == 1 else f"{before} final runs have"
             print(f"Careful: {was} been started before. The sources kept aside must not be used for tuning.")
-        _print_plan(planned, models)
+        _print_plan(planned, model, models)
         if not yes:
-            print("Nothing was sent. Add --yes to run it.")
+            _print_not_sent(model)
             return 0
 
         made_at = f"{datetime.now(UTC):%Y-%m-%d %H:%M:%S} UTC"
-        model = MODELS[CONCEPT_MODEL].id
+        model_id = MODELS[model].id
         if is_final:
-            _add_to_final_log(f"{made_at}: {FINAL_STARTED} {model}")
-        budget = Budget(router, planned.most)
+            _add_to_final_log(f"{made_at}: {FINAL_STARTED} {model_id}")
+        budget = Budget(router, planned.most, model)
         runs = []
         for fresh in fresh_runs:
             concepts = ConceptList()
@@ -562,7 +567,7 @@ def _concept_test(use: str, twice: bool, yes: bool, transport: httpx.BaseTranspo
     print(f"Cost {_dollars(budget.spent)}. This month: {_dollars(spent)} of ${MONTHLY_LIMIT_USD:.2f}.")
     path = _result_path(use)
     path.parent.mkdir(parents=True, exist_ok=True)
-    result = {"made_at": made_at, "model": model, "runs": runs}
+    result = {"made_at": made_at, "model": model_id, "runs": runs}
     path.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
     return _score_test(use)
 
@@ -663,12 +668,18 @@ def _saved_source(store: Store, link: str) -> SourceItem | None:
     return None
 
 
-def _print_plan(planned: Plan, models: ModelStore) -> None:
+def _print_plan(planned: Plan, model: str, models: ModelStore) -> None:
     print(
-        f"This is up to {planned.requests} requests to {MODELS[CONCEPT_MODEL].id}, "
+        f"This is up to {planned.requests} requests to {MODELS[model].id}, "
         f"and costs at most {_dollars(planned.most)}. "
         f"This month: {_dollars(models.spent())} of ${MONTHLY_LIMIT_USD:.2f}."
     )
+
+
+def _print_not_sent(model: str) -> None:
+    print("Nothing was sent. Add --yes to run it.")
+    others = " or ".join(f"--model {name}" for name in CONCEPT_MODELS if name != model)
+    print(f"To use another model, add {others}.")
 
 
 def _print_report(report: Report) -> None:

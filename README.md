@@ -118,6 +118,12 @@ relearn concepts "https://distill.pub/2021/gnn-intro" --yes
 
 The first command shows how many requests it would send and the most they could cost, and sends nothing. The second one runs it. Copy the link from `relearn show`.
 
+DeepSeek is used unless you choose Sonnet, which costs about 15 times more. The same choice works for `concept-test`:
+
+```sh
+relearn concepts "https://distill.pub/2021/gnn-intro" --model sonnet
+```
+
 A model suggests the concepts. Code then checks that each supporting passage is really in the source, and drops the concept if it is not. The model also compares each concept with the ones already saved. `relearn show` lists them with their passages and original links. For a video, the link opens at the right moment. Concepts that need a look are marked "Unsure", with the reason.
 
 ## Test the concepts

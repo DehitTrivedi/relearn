@@ -47,8 +47,6 @@ of people, papers, products, datasets or files. If the whole text is about one p
 do list that one.
 - A name in a list of methods, features or links is only mentioned, even with a short note or a \
 reference beside it. List it only if the text also explains how it works.
-- Leave out headings and groups that a page only uses to sort its items, when the idea behind \
-them is already covered by another concept.
 - Leave out background ideas that the text only uses to explain or to motivate its own subject, \
 even if it says in a sentence what they are. Ask if a person would come to this text to learn that idea.
 - Leave out facts about one method, such as its speed, its results or what data it was tried on. \
@@ -84,10 +82,7 @@ verdict says how the new concept compares with the saved ones and with the other
 says more about it. Two concepts with the same name are the same, unless they are about different things. \
 It is also the same if a learner who knows one would learn almost nothing new from the other: \
 for example, an idea and what is stored in it, an idea and what it is used for, an idea and one \
-tool's own version of it, or a general idea and the same idea in one setting. \
-It is not the same only because both are used together, or because one helps to explain the other. \
-A process and the part that carries it out are two ideas, and so are an idea and a different way \
-to calculate it or to look at it, if each could have its own quiz question. Use part of or related for those
+tool's own version of it, or a general idea and the same idea in one setting
 - part of: it is a smaller idea inside another concept
 - related: it is a separate idea that is close to another concept
 - new: it is a separate idea, and none of the others is close
@@ -157,13 +152,14 @@ class BudgetError(Exception):
 class Budget:
     """Lets one run spend no more than the amount that was shown before it."""
 
-    def __init__(self, router: Router, most: int) -> None:
+    def __init__(self, router: Router, most: int, model: str = CONCEPT_MODEL) -> None:
         self._router = router
+        self.model = model
         self.most = most
         self.spent = 0
 
     def quote(self, prompt: str, *, system: str, schema: dict[str, Any], fresh: bool) -> int:
-        return self._router.quote(prompt, **_settings(system, schema, fresh))
+        return self._router.quote(prompt, **_settings(system, schema, fresh, self.model))
 
     def ask(self, prompt: str, *, system: str, schema: dict[str, Any], fresh: bool) -> dict[str, Any]:
         """Ask, and ask once more if the answer was cut off and the budget allows it."""
@@ -177,7 +173,7 @@ class Budget:
         if self.spent + need > self.most:
             raise BudgetError("Stopped, because the next request could pass the most this run may cost.")
         try:
-            answer = self._router.ask(prompt, **_settings(system, schema, fresh))
+            answer = self._router.ask(prompt, **_settings(system, schema, fresh, self.model))
         except ModelError:
             self.spent += need  # It may have been charged.
             raise
@@ -185,12 +181,12 @@ class Budget:
         return json.loads(answer.text)
 
 
-def _settings(system: str, schema: dict[str, Any], fresh: bool) -> dict[str, Any]:
+def _settings(system: str, schema: dict[str, Any], fresh: bool, model: str) -> dict[str, Any]:
     return {
         "system": system,
         "schema": schema,
         "fresh": fresh,
-        "model": CONCEPT_MODEL,
+        "model": model,
         "max_tokens": CONCEPT_MAX_TOKENS,
     }
 
@@ -210,25 +206,31 @@ class Report:
     """Links that would have made a loop."""
 
 
-def plan(router: Router, texts: Iterable[tuple[str, Prepared, bool]], fresh: bool) -> Plan:
+def plan(
+    router: Router,
+    texts: Iterable[tuple[str, Prepared, bool]],
+    fresh: bool,
+    model: str = CONCEPT_MODEL,
+) -> Plan:
     """The most requests a run could make, and the most they could cost. Sends nothing.
 
     Each text is its title, the prepared text, and if it is a transcript.
     """
     requests = most = spare = 0
+    compare = _compare_most(model)
     for title, prepared, is_transcript in texts:
         for piece in prepared.pieces():
             prompt = _find_prompt(title, piece, is_transcript)
-            find = router.quote(prompt, **_settings(FIND, FIND_SHAPE, fresh))
-            most += find + _compare_most()
+            find = router.quote(prompt, **_settings(FIND, FIND_SHAPE, fresh, model))
+            most += find + compare
             requests += 2
-            spare = max(spare, find, _compare_most())
+            spare = max(spare, find, compare)
     # Room to ask once more if an answer is cut off.
     return Plan(requests + 1, most + spare) if requests else Plan(0, 0)
 
 
-def _compare_most() -> int:
-    return most_cost(MODELS[CONCEPT_MODEL], COMPARE_BYTES, CONCEPT_MAX_TOKENS)
+def _compare_most(model: str) -> int:
+    return most_cost(MODELS[model], COMPARE_BYTES, CONCEPT_MAX_TOKENS)
 
 
 def find_concepts(
@@ -390,7 +392,7 @@ def _compare_prompt(
             "new": [_describe(f"N{n}", one) for n, one in enumerate(found, start=1)],
         }
         prompt = _marked("", json.dumps(lists, ensure_ascii=False, indent=1))
-        if budget.quote(prompt, system=COMPARE, schema=shape, fresh=True) <= _compare_most():
+        if budget.quote(prompt, system=COMPARE, schema=shape, fresh=True) <= _compare_most(budget.model):
             return prompt, saved
     raise ModelError("Too many concepts were found in one part of the text to compare them.")
 

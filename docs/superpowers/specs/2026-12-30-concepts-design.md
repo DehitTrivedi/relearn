@@ -90,7 +90,8 @@ Code matches found concepts to labels when a name or "also called" is the same. 
 
 ## Models
 
-- Start with `haiku`. Try `sonnet` on the tuning sources only if Haiku misses a target. The choice lives in config.
+- `deepseek` is used unless you add `--model sonnet`. The names and the default live in config. Haiku was tried first on the tuning sources, but it found fewer of the listed concepts and was less steady on a second run.
+- If an answer is cut off, it is asked for once more, if the amount shown before the run allows it.
 - The router gets one addition: asking for an answer in a fixed JSON shape. Code still checks every answer.
 
 ## Safety
